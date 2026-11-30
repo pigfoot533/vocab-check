@@ -192,7 +192,7 @@ const App = (() => {
     main().innerHTML = `
       <div class="hud">
         <div class="avatar">🧝</div>
-        <div class="who2"><div class="name">冒険者 ${esc(name)}${S.course ? ` <span class="course">⭐ ${esc(S.course)}コース</span>` : ''}</div><div class="sub2">${esc(reg.ic + ' ' + reg.name)}を 冒険中</div></div>
+        <div class="who2"><div class="name">冒険者 ${esc(name)}${S.course ? ' <span class="course">⭐ 発展コース</span>' : ''}</div><div class="sub2">${esc(reg.ic + ' ' + reg.name)}を 冒険中</div></div>
         <div class="res"><span class="pill">🔥 ${streak()}日</span><span class="pill">🗡️ ${learnedWords()}語</span><span class="pill">⏱ ${Math.round((P.studySec || 0) / 60)}分</span></div>
         <button class="gear" id="gear" aria-label="設定">⚙️</button>
       </div>

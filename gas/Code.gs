@@ -135,9 +135,13 @@ function publicConfig_() {
   };
 }
 
+// レッスン数。発展コース（名簿にコースのある生徒）は、単語が少なければレッスン数を減らす
+// （1レッスンが「発展コースの1レッスンの最低語数」より少なくならないように。例：100語・最低10語 → 10レッスン）
 function lessonCount_(cfg) {
   const n = loadWords_().length;
-  return cfg.lessonCount > 0 ? cfg.lessonCount : Math.max(1, Math.ceil(n / cfg.newPerLesson));
+  let t = cfg.lessonCount > 0 ? cfg.lessonCount : Math.max(1, Math.ceil(n / cfg.newPerLesson));
+  if (CUR_COURSE) t = Math.min(t, Math.max(1, Math.floor(n / Math.max(1, cfg.courseMinPer))));
+  return Math.max(1, Math.min(t, n));
 }
 
 // レッスン n を始める（新しいレッスンは1日の上限を数える。始めたレッスンの続きは数えない）
@@ -482,6 +486,7 @@ function config_() {
     dailyLimit: num('1日のレッスン上限', 3),
     lessonCount: num('レッスン数（0なら自動）', 0),
     newPerLesson: num('1レッスンの新しい単語の数', 17),
+    courseMinPer: num('発展コースの1レッスンの最低語数', 10),
     reviewMin: num('復習の単語の数（最小）', 3),
     reviewMax: num('復習の単語の数（最大）', 8),
     appName: String(m['アプリの名前'] || '単語の冒険').trim(),
@@ -672,6 +677,7 @@ function setup() {
     ['サブタイトル', '〜 忘却の魔王から ことばの王国を救え 〜', 'ログイン画面の名前の下に表示'],
     ['抜き打ち・最終試験をいつでも受けられる（試作品用）', 'はい', '本番では必ず「いいえ」にする'],
     ['レッスンをスキップできる（試作品用）', 'はい', '本番では必ず「いいえ」にする。スキップしたレッスンは1日の上限に数えない'],
+    ['発展コースの1レッスンの最低語数', 10, '発展コース（名簿にコースのある生徒）で単語が少ないときは、1レッスンがこの語数以上になるようにレッスン数を減らす（例：100語→10レッスン）'],
     ['単語の順番', 'リスト順', '「リスト順」：全員が単語シートの順番どおり。「ランダム」：生徒ごとにばらばら'],
     ['使える期間', '', '空ならいつでも。例：2026-12-16, 2026-12-21〜2027-01-13（日付や期間をカンマで区切る）'],
     ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレスか @ドメイン をカンマで区切る'],
