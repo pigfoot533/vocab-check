@@ -25,7 +25,7 @@ const App = (() => {
     sword: { ic: '🗡️', name: '覇者の剣', rare: 'SR', rate: 30, desc: '抜き打ちテストで 与える ダメージが 2倍（1問 正解が 2問分）。1回 使うと なくなる。' },
     wings: { ic: '🪶', name: '隼の翼', rare: 'SSR', rate: 10, desc: '抜き打ちテストから 1回だけ にげられる（たたかいを 始める前）。1回 使うと なくなる。' },
   };
-  const gold = () => (S.progress && S.progress.gold) || { coins: 0, items: {}, cost: 130 };
+  const gold = () => (S.progress && S.progress.gold) || { coins: 0, items: {}, cost: 110 };
   const STEP_NAMES = [['📜', '呪文の書'], ['🎙️', '詠唱'], ['✍️', '刻印'], ['⚔️', '試練']];
   const CHEER = {
     right: ['会心の いちげき！', 'ことばの 力が きいた！', 'みごとな 一撃！', 'その調子じゃ！'],
@@ -60,6 +60,7 @@ const App = (() => {
       try { if (S.course) localStorage.setItem('app-course', S.course); else localStorage.removeItem('app-course'); } catch { /* なし */ }
       applyTheme(); S.today = j.today; S.config = j.config; S.progress = j.progress;
       applyAppName(j.config.appName, j.config.subtitle);
+      try { localStorage.setItem('app-config', JSON.stringify(j.config)); } catch { /* なし */ }
       Voice.configure(j.config);
       S.list = j.words; S.words = {}; j.words.forEach((w) => { S.words[w.word] = w; });
       API.flush();
@@ -81,6 +82,7 @@ const App = (() => {
     if (isAnother()) return '〜 封印されし 禁断のことばを 解き放て 〜';
     try { return localStorage.getItem('app-sub') || '〜 忘却の魔王から ことばの王国を救え 〜'; } catch { return ''; }
   }
+  function lastConfig() { if (S.config) return S.config; try { return JSON.parse(localStorage.getItem('app-config') || '{}') || {}; } catch { return {}; } }
   function applyAppName(name, sub) {
     try { if (name) localStorage.setItem('app-name', name); if (sub != null) localStorage.setItem('app-sub', sub); } catch { /* なし */ }
     document.title = appName();
@@ -118,9 +120,11 @@ const App = (() => {
         : '<span class="who">フクロウ先生</span>ようこそ、見習い冒険者よ。<br>うばわれた ことばを 取りもどし、王国を 救うのじゃ。<br>まずは 学校のアカウントで 名を名乗るがよい。'}<span class="tri">▼</span></div>
       ${msg ? `<p class="notice">${esc(msg)}</p>` : ''}
       <button class="gbtn" id="login">⚔️ 冒険をはじめる<small>（学校のGoogleアカウントでログイン）</small></button>
+      <button class="btn guide-btn" id="guide">📜 勇者の手引き<small>（このアプリの 使いかた・ガチャの ひみつ）</small></button>
       <div class="foot">冬休みクエスト ｜ 締切：${esc(fmtJa(CFG.DEADLINE || '2027-01-13'))}</div>
     </div>`;
     $('#login').onclick = API.login;
+    $('#guide').onclick = () => Guide.open(lastConfig());
   }
   function fmtJa(iso) { const [, m, d] = iso.split('-').map(Number); return `${m}月${d}日`; }
 
@@ -377,6 +381,7 @@ const App = (() => {
       <div class="lhead"><button class="back" id="home">← 村へ</button><span class="ttl">設定</span><span class="cnt"></span></div>
       <div class="two">
         <div>
+          <section class="parch setting"><h2>📜 勇者の手引き</h2><p class="small">このアプリの 使いかたと、ゴールド・ガチャの しくみ</p><button class="btn" id="guide">▶ 見る</button></section>
           <section class="parch setting"><h2>アカウント</h2><p>${esc(S.email)}</p><button class="btn" id="logout">ログアウト</button></section>
           ${cached ? '<section class="parch setting"><h2>発音判定のAI</h2><p>✅ この端末に保存ずみ</p></section>' : '<div id="aiPrep"></div>'}
           <section class="parch setting"><h2>手書きの学習データ</h2><p>この端末で覚えた、あなたの字の手本：${HW.personalCount()}文字分</p><button class="btn" id="forget">手書きの学習データを消す</button></section>
@@ -390,6 +395,7 @@ const App = (() => {
       </div>`;
     $('#home').onclick = showHome;
     $('#logout').onclick = () => { API.logout(); showLogin(); };
+    $('#guide').onclick = () => Guide.open(lastConfig());
     $('#forget').onclick = () => { if (confirm('手書きの学習データを消しますか？')) { HW.forget(); showSettings(); } };
     fillAiPrep($('#aiPrep'), showSettings);
     if ($('#reset')) $('#reset').onclick = async () => {
@@ -622,7 +628,7 @@ const App = (() => {
   // ===== ガチャ =====
   function showGacha() {
     stopAll(); setScene('night');
-    const g = gold(), cost = g.cost || 130, can = g.coins >= cost;
+    const g = gold(), cost = g.cost || 110, can = g.coins >= cost;
     main().innerHTML = `
       <div class="lhead"><button class="back" id="home">← 村へ</button><span class="ttl">🎰 ガチャ</span><span class="cnt"></span></div>
       <div class="two">
@@ -640,9 +646,11 @@ const App = (() => {
           <h2 style="font-family:var(--title);margin:0 0 8px">🎒 もちもの</h2>
           ${Object.keys(ITEMS).map((k) => { const it = ITEMS[k]; return `<div class="itemrow"><span class="iic">${it.ic}</span><div><b>${it.name}</b> <span class="rare r-${it.rare}">${it.rare}・${it.rate}%</span> <span class="cnt2">× ${(g.items && g.items[k]) || 0}</span><div class="small">${it.desc}</div></div></div>`; }).join('')}
           <p class="small muted">アイテムは、抜き打ちテストの ドラゴンが あらわれたときに 使える。</p>
+          <button class="btn small" id="guide">📜 勇者の手引きを 見る</button>
         </section>
       </div>`;
     $('#home').onclick = showHome;
+    $('#guide').onclick = () => Guide.open(lastConfig());
     $('#spin').onclick = async () => {
       $('#spin').disabled = true; $('#chest').classList.add('shake'); $('#got').innerHTML = '';
       let j;

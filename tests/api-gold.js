@@ -24,7 +24,7 @@ const API = 'http://localhost:8791'; const issues = []; const ok = (c, m) => { i
   j = await call('events', { events: [{ type: 'step', lesson: 2, step: 1, replay: 'D' }, { type: 'step', lesson: 2, step: 2, replay: 'D' }] }); ok(coins(j) - before === 10, 'クリアしていないレッスンでもらえた');
   // ガチャ
   j = await call('gacha'); console.log('⑤ ゴールド不足のガチャ：', j.ok, j.error); ok(!j.ok, '足りないのに回せた');
-  await patch('p.gold.coins=130*2000;');
+  await patch('p.gold.coins=110*2000;');
   const cnt = { weaken: 0, sword: 0, wings: 0 };
   for (let i = 0; i < 2000; i++) { j = await call('gacha'); cnt[j.item]++; }
   console.log('   ガチャ2000回：弱体化', (cnt.weaken / 20).toFixed(1) + '%', '覇者の剣', (cnt.sword / 20).toFixed(1) + '%', '隼の翼', (cnt.wings / 20).toFixed(1) + '%', '／残り', coins(j), 'G');

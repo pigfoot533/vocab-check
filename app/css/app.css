@@ -409,3 +409,47 @@ body.another[data-scene="village"] { background: radial-gradient(ellipse at 20% 
 .itempick .ipick input { width: 22px; height: 22px; vertical-align: middle; margin-right: 6px; }
 .itempick .ipick .small { display: block; margin-left: 30px; color: #d9ccff; }
 .cmd #escape small { display: block; font-size: 12px; }
+
+/* ===== 勇者の手引き（映像のように進む使い方ガイド） ===== */
+.guide-btn { display: block; margin: 14px auto 0; font-size: 17px; }
+.guide-btn small { display: block; font-size: 12px; opacity: .85; }
+.guide { position: fixed; inset: 0; z-index: 60; background: rgba(4, 6, 20, .78); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.g-box { width: min(920px, 100%); max-height: 100%; display: flex; flex-direction: column; background: #0d1433; border: 4px solid var(--gold); border-radius: 18px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.g-top { display: flex; align-items: center; gap: 12px; padding: 10px 14px; color: #fff; }
+.g-ttl { font-family: var(--title); font-size: 22px; color: var(--gold); margin-right: auto; }
+.g-x { background: none; border: none; color: #fff; font-size: 26px; cursor: pointer; }
+.g-bar { display: flex; gap: 4px; padding: 0 14px 8px; }
+.g-bar i { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
+.g-bar i.done b { display: block; width: 100%; height: 100%; background: var(--gold); }
+.g-bar i.now b { display: block; height: 100%; background: var(--gold); width: 0; animation: gBar linear forwards; }
+@keyframes gBar { to { width: 100%; } }
+.g-stage { display: grid; grid-template-columns: 1fr 1.25fr; min-height: 340px; }
+.g-scene { position: relative; display: flex; align-items: center; justify-content: center; min-height: 260px; overflow: hidden; }
+.g-art { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; animation: gIn .7s ease-out; }
+@keyframes gIn { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.g-big { font-size: 120px; line-height: 1; } .g-side { font-size: 64px; align-self: flex-end; }
+.g-step { font-size: 54px; } .g-arrow { font-size: 26px; color: #fff8; }
+.g-float { animation: gFloat 2.6s ease-in-out infinite; } .g-float2 { animation: gFloat 3.2s ease-in-out infinite reverse; }
+@keyframes gFloat { 50% { transform: translateY(-14px); } }
+.g-shake { animation: gShake 1.4s ease-in-out infinite; } @keyframes gShake { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg) scale(1.05); } }
+.g-spin { animation: gSpin 3s ease-in-out infinite; } @keyframes gSpin { 50% { transform: rotateY(180deg); } }
+.g-pop { animation: gPop 1.8s ease-in-out infinite; } @keyframes gPop { 50% { transform: scale(1.2); } }
+.g-hero { background: radial-gradient(circle at 50% 70%, #3a7bd5, #12204a); }
+.g-ready { background: linear-gradient(180deg, #8ec5fc, #3a7bd5); }
+.g-lesson { background: linear-gradient(180deg, #2a2f6b, #12163a); }
+.g-map { background: linear-gradient(180deg, #a8e063, #56ab2f); }
+.g-dragon { background: radial-gradient(circle at 50% 50%, #6a1a8a, #1a0328); }
+.g-gold { background: radial-gradient(circle at 50% 50%, #fff3b0, #d99a1e); }
+.g-gacha { background: radial-gradient(circle at 50% 50%, #ffd6f3, #7a3bd1); }
+.g-items { background: radial-gradient(circle at 50% 50%, #3a0d5c, #12031f); }
+.g-castle { background: linear-gradient(180deg, #1a0a2e, #4a2266); }
+.g-rule { background: linear-gradient(180deg, #4a3520, #2a1a0c); }
+.g-cap { padding: 18px 20px; color: #fff; background: #0d1433; }
+.g-cap h3 { font-family: var(--title); font-size: 26px; color: var(--gold); margin: 0 0 8px; }
+.g-cap ul { margin: 0; padding-left: 20px; } .g-cap li { margin: 6px 0; font-size: 17px; line-height: 1.5; animation: gIn .6s ease-out both; }
+.g-cap li:nth-child(2) { animation-delay: .5s; } .g-cap li:nth-child(3) { animation-delay: 1s; } .g-cap li:nth-child(4) { animation-delay: 1.5s; }
+.g-item b { color: #ffe58a; }
+.g-ctl { display: flex; justify-content: center; gap: 10px; padding: 10px; border-top: 2px solid rgba(255,255,255,.12); }
+.g-ctl button { font: inherit; font-size: 20px; background: rgba(255,255,255,.12); color: #fff; border: 2px solid rgba(255,255,255,.3); border-radius: 12px; padding: 6px 16px; cursor: pointer; }
+.g-ctl .g-snd { font-size: 15px; }
+@media (max-width: 760px) { .g-stage { grid-template-columns: 1fr; } .g-scene { min-height: 200px; } .g-big { font-size: 90px; } }
