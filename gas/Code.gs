@@ -71,8 +71,9 @@ function doPost(e) {
       // --- 英単語アプリ（試作品）用 ---
       case 'init':
         return json_(withProgress_(who, function (p) {
-          return { ok: true, email: who, name: displayName_(who), course: p.course || '', serverTime: serverTime, today: today_(), words: loadWords_(), progress: publicProgress_(p), config: publicConfig_() };
-        }, false));
+          const bonus = loginBonus_(p, who);
+          return { ok: true, email: who, name: displayName_(who), course: p.course || '', serverTime: serverTime, today: today_(), words: loadWords_(), progress: publicProgress_(p), config: publicConfig_(), loginBonus: bonus };
+        }, true));
       case 'startLesson':
         return json_(withProgress_(who, function (p) { return startLesson_(p, who, Number(d.n)); }, true));
       case 'events':
@@ -82,7 +83,11 @@ function doPost(e) {
       case 'popStart':
         return json_(withProgress_(who, function (p) { return popStart_(p, who, !!d.force); }, true));
       case 'popBegin':
-        return json_(withProgress_(who, function (p) { const q = popState_(p); if (q.pending && q.pending.id === d.id) q.pending.begun = Date.now(); return { ok: true }; }, true));
+        return json_(withProgress_(who, function (p) { return popBegin_(p, who, d.id, d.items || {}); }, true));
+      case 'popEscape':
+        return json_(withProgress_(who, function (p) { return popEscape_(p, who, d.id); }, true));
+      case 'gacha':
+        return json_(withProgress_(who, function (p) { return gacha_(p, who); }, true));
       case 'finalBegin':
         return json_(withProgress_(who, function (p) { const f = finalState_(p); if (f.pending && f.pending.id === d.id) f.pending.begun = Date.now(); return { ok: true }; }, true));
       case 'popSubmit':
@@ -121,7 +126,8 @@ function publicProgress_(p) {
     todayCount: (p.days || {})[today_()] || 0,
     dailyLimit: cfg.dailyLimit, lessonCount: lessonCount_(cfg),
     days: p.days,
-    pop: publicPop_(p), final: publicFinal_(p)
+    pop: publicPop_(p), final: publicFinal_(p),
+    gold: (function () { const g = goldState_(p); return { coins: g.coins, items: g.items, streak: g.streak, cost: cfg.gachaCost }; })()
   };
 }
 
@@ -130,6 +136,7 @@ function publicConfig_() {
   return {
     dailyLimit: cfg.dailyLimit, lessonCount: lessonCount_(cfg), reviewMin: cfg.reviewMin, reviewMax: cfg.reviewMax,
     appName: cfg.appName, subtitle: cfg.subtitle, tryAnytime: cfg.tryAnytime, allowSkip: cfg.allowSkip,
+    goldClear: cfg.goldClear, goldReplay: cfg.goldReplay, goldReplayMax: cfg.goldReplayMax, goldLogin: cfg.goldLogin, goldStreak: cfg.goldStreak, gachaCost: cfg.gachaCost,
     popN: cfg.popN, popPass: cfg.popPass, finalN: cfg.finalN, finalPass: cfg.finalPass, finalWaitMin: cfg.finalWaitMin, finalMax: cfg.finalMax,
     pronBad: cfg.pronBad, pronRatio: cfg.pronRatio, pronPairs: cfg.pronPairs, pronPairLimit: cfg.pronPairLimit, pronInsert: cfg.pronInsert, pronNeed: cfg.pronNeed, pronMatch: cfg.pronMatch, pronLowSignal: cfg.pronLowSignal
   };
@@ -220,7 +227,10 @@ function applyEvents_(p, who, events) {
       case 'pron': if (s) { s.pronTries = (s.pronTries || 0) + (ev.tries || 0); if (ev.skipped) s.pronSkip = (s.pronSkip || 0) + 1; } break;
       case 'write': if (s && ev.letterOk === false) s.wWrong = (s.wWrong || 0) + 1; break;
       case 'test': case 'popAns': case 'finalAns': if (s) { if (ev.correct) s.tRight = (s.tRight || 0) + 1; else s.tWrong = (s.tWrong || 0) + 1; } break;
-      case 'step': if (p.lessons[ev.lesson]) p.lessons[ev.lesson].steps[ev.step] = Date.now(); break;
+      case 'step':
+        if (ev.replay) replayStep_(p, who, ev); // クリアしたレッスンにもう一度取り組んでいる
+        else if (p.lessons[ev.lesson]) p.lessons[ev.lesson].steps[ev.step] = Date.now();
+        break;
       case 'time': p.studySec = (p.studySec || 0) + Math.max(0, Math.min(600, Number(ev.sec) || 0)); break;
     }
     rows.push(ev);
@@ -238,12 +248,67 @@ function finishLesson_(p, who, n, summary) {
     if (!L.done && L.startedDay === today_() && p.days[L.startedDay] > 0) p.days[L.startedDay]--;
     L.skipped = true;
   }
-  if (!L.done) { L.done = true; L.doneAt = Date.now(); L.doneDay = today_(); }
+  let gold = 0;
+  if (!L.done) { L.done = true; L.doneAt = Date.now(); L.doneDay = today_(); if (!L.skipped) gold = addGold_(p, who, config_().goldClear, 'clear', { lesson: n }); }
   L.summary = summary;
   logRows_(who, [{ type: 'finishLesson', lesson: n, detail: summary }]);
-  return { ok: true, progress: publicProgress_(p) };
+  return { ok: true, gold: gold, progress: publicProgress_(p) };
 }
 
+
+// ---------- ゴールド・ガチャ・アイテム ----------
+// アイテム：weaken＝弱体化の魔法（抜き打ちテストの合格点 -2）、sword＝覇者の剣（1問正解が2問分）、wings＝隼の翼（抜き打ちテストから1回にげる）
+const ITEMS = { weaken: '弱体化の魔法', sword: '覇者の剣', wings: '隼の翼' };
+const GACHA = [['weaken', 60], ['sword', 30], ['wings', 10]]; // 確率（％）
+function goldState_(p) {
+  const g = (p.gold = p.gold || {});
+  g.coins = g.coins || 0; g.items = g.items || { weaken: 0, sword: 0, wings: 0 };
+  g.lastLogin = g.lastLogin || ''; g.streak = g.streak || 0; g.log = g.log || [];
+  return g;
+}
+function addGold_(p, who, amount, why, extra) {
+  if (!amount) return 0;
+  const g = goldState_(p);
+  g.coins += amount;
+  g.log.push({ at: Date.now(), day: today_(), amount: amount, why: why });
+  if (g.log.length > 200) g.log = g.log.slice(-200);
+  logRows_(who, [{ type: 'gold', detail: Object.assign({ amount: amount, why: why, coins: g.coins }, extra || {}) }]);
+  return amount;
+}
+// ログイン（その日はじめて開いたとき）：毎日 +2G、5日続くごとに +5G
+function loginBonus_(p, who) {
+  const g = goldState_(p), cfg = config_(), day = today_();
+  if (g.lastLogin === day) return null;
+  g.streak = g.lastLogin && daysBetween_(g.lastLogin, day) === 1 ? g.streak + 1 : 1;
+  g.lastLogin = day;
+  const base = addGold_(p, who, cfg.goldLogin, 'login', { streak: g.streak });
+  const bonus = g.streak % 5 === 0 ? addGold_(p, who, cfg.goldStreak, 'streak', { streak: g.streak }) : 0;
+  return { gold: base + bonus, streak: g.streak, streakBonus: bonus };
+}
+// クリアしたレッスンにもう一度取り組む：1回の取り組み（rid）で2ステップ以上終えたら +5G（1日2回まで）
+function replayStep_(p, who, ev) {
+  const g = goldState_(p), cfg = config_(), day = today_();
+  const L = p.lessons[ev.lesson];
+  if (!L || !L.done) return;
+  const r = g.replay && g.replay.rid === ev.replay ? g.replay : (g.replay = { rid: String(ev.replay), n: ev.lesson, steps: [], paid: false });
+  if (r.steps.indexOf(ev.step) < 0) r.steps.push(ev.step);
+  if (r.paid || r.steps.length < 2) return;
+  if (g.replayDay !== day) { g.replayDay = day; g.replayCount = 0; }
+  if (g.replayCount >= cfg.goldReplayMax) { r.paid = true; return; }
+  g.replayCount++; r.paid = true;
+  addGold_(p, who, cfg.goldReplay, 'replay', { lesson: ev.lesson });
+}
+function gacha_(p, who) {
+  const g = goldState_(p), cfg = config_();
+  if (g.coins < cfg.gachaCost) return { ok: false, error: 'ゴールドが たりない！（あと ' + (cfg.gachaCost - g.coins) + 'G）', progress: publicProgress_(p) };
+  g.coins -= cfg.gachaCost;
+  let r = Math.random() * 100, item = GACHA[GACHA.length - 1][0];
+  for (let i = 0; i < GACHA.length; i++) { r -= GACHA[i][1]; if (r < 0) { item = GACHA[i][0]; break; } }
+  g.items[item] = (g.items[item] || 0) + 1;
+  g.log.push({ at: Date.now(), day: today_(), amount: -cfg.gachaCost, why: 'gacha', item: item });
+  logRows_(who, [{ type: 'gacha', detail: { item: item, name: ITEMS[item], coins: g.coins } }]);
+  return { ok: true, item: item, name: ITEMS[item], progress: publicProgress_(p) };
+}
 
 // ---------- 冒険者名（名簿シートの名字） ----------
 // 「名簿」シート：A列 メール、B列 名字（C列以降は自由：クラス・番号など）。名簿にない人はメールアドレスの前半
@@ -318,19 +383,48 @@ function popStart_(p, who, force) {
   if (!(force && config_().tryAnytime)) return { ok: false, error: 'いまは 抜き打ちテストは ありません' };
   return { ok: true, quiz: popCreate_(p, who, true), progress: publicProgress_(p) };
 }
+// たたかいを始める。使うアイテム（weaken・sword）を、持っている分だけ使う（1回のたたかいで、それぞれ1つまで）
+function popBegin_(p, who, id, want) {
+  const q = popState_(p), g = goldState_(p);
+  if (!q.pending || q.pending.id !== id) return { ok: false, error: 'このテストは もう終わっています' };
+  if (!q.pending.begun) {
+    q.pending.begun = Date.now();
+    const used = {};
+    ['weaken', 'sword'].forEach(function (k) { if (want[k] && g.items[k] > 0) { g.items[k]--; used[k] = true; } });
+    q.pending.items = used;
+    if (used.weaken) q.pending.pass = Math.max(1, q.pending.pass - 2); // 弱体化の魔法：合格点 -2（15問なら 11→9）
+    if (used.weaken || used.sword) logRows_(who, [{ type: 'itemUse', detail: { items: Object.keys(used), round: q.pending.round } }]);
+  }
+  return { ok: true, pass: q.pending.pass, items: q.pending.items || {}, progress: publicProgress_(p) };
+}
+// 隼の翼：たたかいを始める前なら、1回だけにげられる（今日はもう抜き打ちテストは出ない）
+function popEscape_(p, who, id) {
+  const q = popState_(p), g = goldState_(p);
+  if (!q.pending || q.pending.id !== id) return { ok: false, error: 'にげる相手が いない', progress: publicProgress_(p) };
+  if (q.pending.begun) return { ok: false, error: 'たたかいの 途中では にげられない！', progress: publicProgress_(p) };
+  if (!(g.items.wings > 0)) return { ok: false, error: '隼の翼を 持っていない', progress: publicProgress_(p) };
+  g.items.wings--;
+  q.history.push({ day: today_(), at: Date.now(), escaped: true, round: q.pending.round });
+  q.lastDay = today_();
+  logRows_(who, [{ type: 'itemUse', detail: { items: ['wings'], round: q.pending.round } }]);
+  q.pending = null; q.round = 0; q.lastKeep = null;
+  return { ok: true, progress: publicProgress_(p) };
+}
 function popSubmit_(p, who, id, results) {
   const q = popState_(p);
   if (!q.pending || q.pending.id !== id) return { ok: false, error: 'このテストは もう終わっています', progress: publicProgress_(p) };
-  const right = results.filter(function (r) { return r.ok; }).length;
+  const raw = results.filter(function (r) { return r.ok; }).length;
+  const items = q.pending.items || {};
+  const right = items.sword ? Math.min(results.length, raw * 2) : raw; // 覇者の剣：1問正解が2問分
   const wrong = results.filter(function (r) { return !r.ok; }).map(function (r) { return r.word; });
   const pass = right >= q.pending.pass;
-  q.history.push({ day: today_(), at: Date.now(), right: right, n: results.length, pass: pass, round: q.pending.round });
+  q.history.push({ day: today_(), at: Date.now(), right: right, raw: raw, n: results.length, pass: pass, round: q.pending.round, items: Object.keys(items) });
   q.lastDay = today_();
-  logRows_(who, [{ type: 'popResult', detail: { right: right, n: results.length, pass: pass, round: q.pending.round, wrong: wrong } }]);
+  logRows_(who, [{ type: 'popResult', detail: { right: right, raw: raw, n: results.length, pass: pass, round: q.pending.round, wrong: wrong, items: Object.keys(items) } }]);
   q.pending = null;
   q.remedial = pass ? null : { words: wrong, round: q.round, createdAt: Date.now() };
   if (pass) { q.round = 0; q.lastKeep = null; }
-  return { ok: true, pass: pass, right: right, n: results.length, wrong: wrong, progress: publicProgress_(p) };
+  return { ok: true, pass: pass, right: right, raw: raw, n: results.length, wrong: wrong, items: items, progress: publicProgress_(p) };
 }
 function popRemedialDone_(p, who) {
   const q = popState_(p);
@@ -406,7 +500,7 @@ function withProgress_(who, fn, write) {
       if (started) {
         const old = JSON.parse(JSON.stringify(p)); delete old.prev;
         const prev = (p.prev || []).concat([{ course: p.course || '', savedAt: Date.now(), data: old }]);
-        p = newProgress_(); p.prev = prev;
+        p = newProgress_(); p.prev = prev; p.gold = old.gold; // ゴールドとアイテムは引きつぐ
         logRows_(who, [{ type: 'courseChange', detail: { from: old.course || '標準', to: course || '標準' } }]);
       }
       p.course = course;
@@ -487,6 +581,12 @@ function config_() {
     lessonCount: num('レッスン数（0なら自動）', 0),
     newPerLesson: num('1レッスンの新しい単語の数', 17),
     courseMinPer: num('発展コースの1レッスンの最低語数', 10),
+    goldClear: num('ゴールド：レッスンをクリア', 10),
+    goldReplay: num('ゴールド：クリアしたレッスンにもう一度取り組む（2ステップ以上）', 5),
+    goldReplayMax: num('ゴールド：もう一度取り組むでもらえる1日の回数', 2),
+    goldLogin: num('ゴールド：ログイン（1日1回）', 2),
+    goldStreak: num('ゴールド：連続ログインのボーナス（5日ごと）', 5),
+    gachaCost: num('ガチャ1回のゴールド', 130),
     reviewMin: num('復習の単語の数（最小）', 3),
     reviewMax: num('復習の単語の数（最大）', 8),
     appName: String(m['アプリの名前'] || '単語の冒険').trim(),
@@ -678,6 +778,12 @@ function setup() {
     ['抜き打ち・最終試験をいつでも受けられる（試作品用）', 'はい', '本番では必ず「いいえ」にする'],
     ['レッスンをスキップできる（試作品用）', 'はい', '本番では必ず「いいえ」にする。スキップしたレッスンは1日の上限に数えない'],
     ['発展コースの1レッスンの最低語数', 10, '発展コース（名簿にコースのある生徒）で単語が少ないときは、1レッスンがこの語数以上になるようにレッスン数を減らす（例：100語→10レッスン）'],
+    ['ゴールド：レッスンをクリア', 10, '初めてクリアしたときだけ'],
+    ['ゴールド：クリアしたレッスンにもう一度取り組む（2ステップ以上）', 5, '1回の取り組みで2ステップ以上終えたとき'],
+    ['ゴールド：もう一度取り組むでもらえる1日の回数', 2, 'これ以上は、取り組んでもゴールドはもらえない（ためすぎ防止）'],
+    ['ゴールド：ログイン（1日1回）', 2, 'その日に初めてアプリを開いたとき'],
+    ['ゴールド：連続ログインのボーナス（5日ごと）', 5, '5日・10日・15日…続けてログインしたとき'],
+    ['ガチャ1回のゴールド', 130, '毎日ログインしても、ガチャ1回にレッスンを6回以上クリアする必要があるように決めた値'],
     ['単語の順番', 'リスト順', '「リスト順」：全員が単語シートの順番どおり。「ランダム」：生徒ごとにばらばら'],
     ['使える期間', '', '空ならいつでも。例：2026-12-16, 2026-12-21〜2027-01-13（日付や期間をカンマで区切る）'],
     ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレスか @ドメイン をカンマで区切る'],

@@ -19,6 +19,13 @@ const App = (() => {
     { name: '天空の塔', ic: '🌩️', mon: 'サンダースライム', color: '#b58cff', dark: '#4b2a8a' },
   ];
   const region = (n) => REGIONS[Math.max(0, Math.min(REGIONS.length - 1, Math.floor((n - 1) / 6)))];
+  // ガチャのアイテム（サーバーの ITEMS と同じ名前）
+  const ITEMS = {
+    weaken: { ic: '🔮', name: '弱体化の魔法', rare: 'R', rate: 60, desc: '抜き打ちテストの 撃退ラインが 2問 下がる（15問中11問 → 9問）。1回 使うと なくなる。' },
+    sword: { ic: '🗡️', name: '覇者の剣', rare: 'SR', rate: 30, desc: '抜き打ちテストで 与える ダメージが 2倍（1問 正解が 2問分）。1回 使うと なくなる。' },
+    wings: { ic: '🪶', name: '隼の翼', rare: 'SSR', rate: 10, desc: '抜き打ちテストから 1回だけ にげられる（たたかいを 始める前）。1回 使うと なくなる。' },
+  };
+  const gold = () => (S.progress && S.progress.gold) || { coins: 0, items: {}, cost: 130 };
   const STEP_NAMES = [['📜', '呪文の書'], ['🎙️', '詠唱'], ['✍️', '刻印'], ['⚔️', '試練']];
   const CHEER = {
     right: ['会心の いちげき！', 'ことばの 力が きいた！', 'みごとな 一撃！', 'その調子じゃ！'],
@@ -57,6 +64,8 @@ const App = (() => {
       S.list = j.words; S.words = {}; j.words.forEach((w) => { S.words[w.word] = w; });
       API.flush();
       showHome();
+      const lb = j.loginBonus;
+      if (lb && lb.gold) setTimeout(() => U.toast(`💰 ログインボーナス +${lb.gold}G（${lb.streak}日連続${lb.streakBonus ? `・連続ボーナス +${lb.streakBonus}G` : ''}）`), 400);
     } catch (e) { showError(e.message); }
   }
   function onProgress(p) { if (p) S.progress = p; }
@@ -193,7 +202,7 @@ const App = (() => {
       <div class="hud">
         <div class="avatar">🧝</div>
         <div class="who2"><div class="name">冒険者 ${esc(name)}${S.course ? ' <span class="course">⭐ 発展コース</span>' : ''}</div><div class="sub2">${esc(reg.ic + ' ' + reg.name)}を 冒険中</div></div>
-        <div class="res"><span class="pill">🔥 ${streak()}日</span><span class="pill">🗡️ ${learnedWords()}語</span><span class="pill">⏱ ${Math.round((P.studySec || 0) / 60)}分</span></div>
+        <div class="res"><span class="pill">🔥 ${streak()}日</span><span class="pill">🗡️ ${learnedWords()}語</span><span class="pill">⏱ ${Math.round((P.studySec || 0) / 60)}分</span><span class="pill gold-pill">💰 ${gold().coins}G</span></div>
         <button class="gear" id="gear" aria-label="設定">⚙️</button>
       </div>
       <div class="doom${m.behind ? ' warn' : ''}">⏳ 魔王の封印がとけるまで あと <b>${m.daysLeft}</b> 日 ｜ ${m.left ? (m.behind ? '<b>ペースが足りない！</b>' : `このペースなら <b>${m.finishDate}</b> にクリア！`) : '<b>全レッスン攻略！</b>'}</div>
@@ -212,6 +221,7 @@ const App = (() => {
           <div class="village">${isAnother() ? '<span>🥀</span><span>🏚️</span><span>🪦</span><span>🏚️</span><span>🦇</span>' : '<span>🌳</span><span>🏠</span><span>⛪</span><span>🏡</span><span>🌲</span>'}</div>
           <div class="tiles">
             <button class="tile" id="toMap"><span class="ic">🗺️</span><span class="t">冒険マップ</span></button>
+            <button class="tile" id="toGacha"><span class="ic">🎰</span><span class="t">ガチャ</span></button>
             <button class="tile" id="toSet"><span class="ic">⚙️</span><span class="t">設定</span></button>
           </div>
           <div id="aiPrep"></div>
@@ -221,7 +231,7 @@ const App = (() => {
           ${API.pending() ? `<p class="pending">送信待ちの記録：${API.pending()}件（電波のよい場所で自動で送ります）</p>` : ''}
         </div>
       </div>`;
-    $('#gear').onclick = showSettings; $('#toSet').onclick = showSettings; $('#toMap').onclick = showMap;
+    $('#gear').onclick = showSettings; $('#toSet').onclick = showSettings; $('#toMap').onclick = showMap; $('#toGacha').onclick = showGacha;
     const go = $('#go'); if (go) go.onclick = () => openLesson(m.cur);
     const tp = $('#toPop'); if (tp) tp.onclick = () => (pop.remedial ? remedialIntro(pop.remedial.words) : showPop(false));
     const tf = $('#toFinal'); if (tf) tf.onclick = showFinal;
@@ -262,7 +272,7 @@ const App = (() => {
     });
     main().querySelectorAll('[data-lesson]').forEach((g) => g.addEventListener('click', () => {
       const n = Number(g.dataset.lesson), s = lessonStatus(n);
-      if (s === 'done') U.toast(`レッスン ${n} は 攻略ずみ！（2周目は準備中）`);
+      if (s === 'done') { if (confirm(`レッスン${n}に もう一度 挑戦しますか？\n（2ステップ以上 取り組むと ゴールドが もらえます。1日${(S.config && S.config.goldReplayMax) || 2}回まで）`)) openLesson(n); }
       else if (s === 'locked') U.toast('前の レッスンを 攻略すると 進めます');
       else if (m.canStart) openLesson(n);
       else U.toast('今日の クエストは ここまで。また明日！');
@@ -426,7 +436,7 @@ const App = (() => {
     const L = j.lesson;
     const words = L.words.concat(L.review || []).filter((w) => S.words[w]);
     let st = loadState();
-    if (!st || st.n !== n) { st = { n, step: 1 }; saveState(st); }
+    if (!st || st.n !== n || (L.done && !st.replay)) { st = { n, step: 1 }; if (L.done) st.replay = String(Date.now()) + Math.random().toString(36).slice(2, 6); saveState(st); }
     startClock(n);
     runStep(L, words, st);
   }
@@ -435,9 +445,9 @@ const App = (() => {
     stopAll(); startClock(L.n);
     CUR = { L, words, st };
     const steps = { 1: stepQuiz, 2: stepPron, 3: stepWrite, 4: stepTest };
-    if (st.step > 4) return L.kind === 'remedial' ? remedialDone() : finishLesson(L, words, st);
+    if (st.step > 4) return L.kind === 'remedial' ? remedialDone() : st.replay ? replayDone(L, words, st) : finishLesson(L, words, st);
     await steps[st.step](L, words, st, async () => {
-      API.record({ type: 'step', lesson: L.n, step: st.step });
+      API.record(Object.assign({ type: 'step', lesson: L.n, step: st.step }, st.replay ? { replay: st.replay } : {}));
       API.flush();
       st.step++; delete st.sub; saveState(st);
       if (st.step <= 4) await stepBreak(st.step - 1);
@@ -447,7 +457,7 @@ const App = (() => {
   // レッスン中の上の帯（戻る・タイトル・4つのステップ・進み具合）
   function lessonHeader(L, step, i, n) {
     const reg = region(L.n);
-    const ttl = L.kind === 'remedial' ? '📖 修行の書（抜き打ちの補習）' : `レッスン${L.n}　${esc(reg.name)}`;
+    const ttl = L.kind === 'remedial' ? '📖 修行の書（抜き打ちの補習）' : `レッスン${L.n}　${esc(reg.name)}${CUR && CUR.st && CUR.st.replay ? '（もう一度）' : ''}`;
     const skip = S.config && S.config.allowSkip ? '<button class="back skipb" id="skipLesson">⏭ スキップ</button>' : '';
     return `<div class="lhead"><button class="back" id="back">← 村へ</button><span class="ttl">${ttl}</span>${skip}<span class="cnt">${n ? `${i} / ${n}` : ''}</span></div>
       <div class="gems">${STEP_NAMES.map(([ic, nm], k) => `<div class="gem ${k + 1 < step ? 'done' : k + 1 === step ? 'now' : ''}"><span class="g">${ic}</span>${k + 1}. ${nm}</div>`).join('')}</div>
@@ -592,6 +602,59 @@ const App = (() => {
     return { why: (d.reasons || []).map((x) => (x.type === 'pair' ? x.ph + '→' + x.heard : x.type)).join(',') || (r.silent ? 'silent' : ''),
       rate: d.rate, cons: d.cons, bad: d.badN, allow: d.allow, low: d.low, heard: d.heard, sec: r.res && r.res.seconds,
       score: r.assessment && r.assessment.score, codes: r.assessment && r.assessment.findings.map((f) => f.code).join(',') };
+  }
+
+  // ===== クリアしたレッスンに、もう一度取り組んだ =====
+  async function replayDone(L, words, st) {
+    showLoading('記録しています…');
+    tickClock();
+    const before = gold().coins;
+    try { await API.flush(); const j = await API.call('init'); if (j.ok) S.progress = j.progress; } catch { /* 記録は あとで送る */ }
+    clearState(); stopAll(); setScene('victory');
+    const got = gold().coins - before;
+    main().innerHTML = `<div class="celebrate"><h1>レッスン${L.n} もう一度 攻略！</h1><p class="big">🔁</p>
+      <section class="parch"><div class="rw"><span class="ic">🗡️</span>${words.length}の ことばを 復習した</div>
+      <div class="rw"><span class="ic">💰</span>${got > 0 ? `${got}G 手に入れた！` : 'ゴールドは もらえなかった（1日の回数を こえたか、記録を 送っている途中）'}（もっているゴールド：${gold().coins}G）</div></section>
+      <button class="gbtn" id="home">🏘️ 村へ もどる</button></div>`;
+    $('#home').onclick = showHome;
+  }
+
+  // ===== ガチャ =====
+  function showGacha() {
+    stopAll(); setScene('night');
+    const g = gold(), cost = g.cost || 130, can = g.coins >= cost;
+    main().innerHTML = `
+      <div class="lhead"><button class="back" id="home">← 村へ</button><span class="ttl">🎰 ガチャ</span><span class="cnt"></span></div>
+      <div class="two">
+        <section class="parch gacha">
+          <div class="chest" id="chest">🎁</div>
+          <p class="coins">💰 ${g.coins}G <span class="small">／ 1回 ${cost}G</span></p>
+          <button class="gbtn" id="spin" ${can ? '' : 'disabled'}>🎰 ガチャを まわす（${cost}G）</button>
+          ${can ? '' : `<p class="small">あと ${cost - g.coins}G たまると まわせる。レッスンを クリアしよう！</p>`}
+          <div id="got"></div>
+          <div class="earn small"><b>ゴールドの もらいかた</b><br>
+            レッスンを クリア：+${(S.config && S.config.goldClear) || 10}G ／ クリアした レッスンに もう一度（2ステップ以上）：+${(S.config && S.config.goldReplay) || 5}G（1日${(S.config && S.config.goldReplayMax) || 2}回まで）<br>
+            ログイン：+${(S.config && S.config.goldLogin) || 2}G（1日1回）／ 5日 続けて ログイン：+${(S.config && S.config.goldStreak) || 5}G</div>
+        </section>
+        <section class="parch">
+          <h2 style="font-family:var(--title);margin:0 0 8px">🎒 もちもの</h2>
+          ${Object.keys(ITEMS).map((k) => { const it = ITEMS[k]; return `<div class="itemrow"><span class="iic">${it.ic}</span><div><b>${it.name}</b> <span class="rare r-${it.rare}">${it.rare}・${it.rate}%</span> <span class="cnt2">× ${(g.items && g.items[k]) || 0}</span><div class="small">${it.desc}</div></div></div>`; }).join('')}
+          <p class="small muted">アイテムは、抜き打ちテストの ドラゴンが あらわれたときに 使える。</p>
+        </section>
+      </div>`;
+    $('#home').onclick = showHome;
+    $('#spin').onclick = async () => {
+      $('#spin').disabled = true; $('#chest').classList.add('shake'); $('#got').innerHTML = '';
+      let j;
+      try { j = await API.call('gacha'); } catch (e) { U.toast(e.message); $('#spin').disabled = false; $('#chest').classList.remove('shake'); return; }
+      await sleep(1200);
+      if (j.progress) S.progress = j.progress;
+      if (!j.ok) { U.toast(j.error); return showGacha(); }
+      const it = ITEMS[j.item];
+      showGacha();
+      $('#chest').textContent = it.ic; $('#chest').classList.add('pop', 'r-' + it.rare);
+      $('#got').innerHTML = `<div class="gotbox r-${it.rare}"><span class="rare r-${it.rare}">${it.rare}</span> <b>${it.name}</b> を 手に入れた！<div class="small">${it.desc}</div></div>`;
+    };
   }
 
   // ===== 判定用AIの準備（初回だけ） =====
@@ -1004,29 +1067,46 @@ const App = (() => {
     $('#alarm').onclick = go;
     const t = setTimeout(go, 2600); cleanups.push(() => clearTimeout(t));
   }
-  function bossIntro({ emoji, name, lines, startLabel, note, again }) {
+  // items：使えるアイテムの数（抜き打ちテストのときだけ）。戻り値：{ escape：にげる, use：{ weaken, sword } }
+  function bossIntro({ emoji, name, lines, startLabel, note, again, items }) {
     return new Promise((res) => {
       stopAll(); setScene('boss');
+      const has = (k) => items && items[k] > 0;
+      const pick = items && (has('weaken') || has('sword')) ? `<div class="itempick"><b>🎒 アイテムを 使う？</b>
+          ${['weaken', 'sword'].filter(has).map((k) => `<label class="ipick"><input type="checkbox" data-item="${k}"> ${ITEMS[k].ic} ${ITEMS[k].name}（のこり ${items[k]}）<span class="small">${k === 'weaken' ? '撃退ラインが 2問 下がる' : '1問 正解が 2問分の ダメージ'}</span></label>`).join('')}</div>` : '';
       main().innerHTML = `<div class="boss-in">
         <div class="aura"><span>${emoji}</span></div>
         <div class="bossname">${esc(name)} が あらわれた！</div>
         ${again ? `<p class="notice">${again}</p>` : ''}
         <div class="rpg">${lines}<span class="tri">▼</span></div>
-        <div class="cmd"><button class="gbtn" id="fight">${startLabel}</button><div class="flee">🏃 にげる<small>にげられない！</small></div></div>
+        ${pick}
+        <div class="cmd"><button class="gbtn" id="fight">${startLabel}</button>${has('wings') ? `<button class="btn" id="escape">🪶 隼の翼で にげる<small>（のこり ${items.wings}）</small></button>` : '<div class="flee">🏃 にげる<small>にげられない！</small></div>'}</div>
         <p class="small center-t" style="color:#e8d0ff">${note}</p></div>`;
-      $('#fight').onclick = res;
+      $('#fight').onclick = () => { const use = {}; main().querySelectorAll('[data-item]').forEach((c) => { if (c.checked) use[c.dataset.item] = true; }); res({ use }); };
+      const es = $('#escape'); if (es) es.onclick = () => { if (confirm('隼の翼を 使って にげますか？（1つ なくなります）')) res({ escape: true }); };
     });
   }
   async function popBoss(quiz, restarted, rematch) {
     const n = quiz.words.length;
-    await bossIntro({
+    const choice = await bossIntro({
       emoji: '🐉', name: rematch ? '忘却のドラゴン（再戦）' : '忘却のドラゴン',
       lines: `これまでに 取りもどした ことばで たたかえ！<br>⚔️ 出題：${n}問 ／ 🛡️ 撃退ライン：${quiz.pass}問 正解`,
       startLabel: '⚔️ たたかう',
       note: 'たたかいを 始めたら、途中で やめても 次は 問題が 入れかわって 最初から やり直しじゃ。',
       again: restarted ? '前回 途中で にげたので、問題が 入れかわった！' : '',
+      items: gold().items,
     });
-    API.call('popBegin', { id: quiz.id }).catch(() => {});
+    if (choice.escape) {
+      showLoading('隼の翼で にげている…');
+      try { const j = await API.call('popEscape', { id: quiz.id }); if (j.progress) S.progress = j.progress; U.toast(j.ok ? '🪶 隼の翼で にげきった！' : j.error); if (!j.ok) return popBoss(quiz, restarted, rematch); }
+      catch (e) { U.toast(e.message); return popBoss(quiz, restarted, rematch); }
+      return showHome();
+    }
+    try {
+      const jb = await API.call('popBegin', { id: quiz.id, items: choice.use || {} });
+      if (jb.ok) { quiz.pass = jb.pass; quiz.items = jb.items || {}; if (jb.progress) S.progress = jb.progress; }
+    } catch { /* 記録できなくても、たたかいは始める */ }
+    if (quiz.items && (quiz.items.weaken || quiz.items.sword)) U.toast([quiz.items.weaken ? '🔮 弱体化の魔法！ 撃退ラインが ' + quiz.pass + '問に' : '', quiz.items.sword ? '🗡️ 覇者の剣！ ダメージ 2倍' : ''].filter(Boolean).join(' ／ '));
     battle({
       quiz, emoji: '🐉', name: '忘却のドラゴン', reveal: 'answer', type: 'popAns',
       done: (results) => submitPop(quiz, results),
@@ -1035,18 +1115,18 @@ const App = (() => {
   // 戦闘画面（抜き打ち・最終試験で共通）
   function battle({ quiz, emoji, name, reveal, type, done }) {
     setScene('boss');
-    const n = quiz.words.length, need = quiz.pass;
+    const n = quiz.words.length, need = quiz.pass, mul = quiz.items && quiz.items.sword ? 2 : 1;
     writingTest({
       words: quiz.words,
       top: (i, _n, r) => {
-        const right = r.filter((x) => x.ok).length;
+        const right = r.filter((x) => x.ok).length * mul;
         const hp = Math.max(0, (need - right) / need * 100);
         return `<div class="bossmini" id="bossmini"><div class="nm">${esc(name)}</div><span class="be">${emoji}</span><div class="hit" id="hit">HIT!</div>
             <div class="bar hp"><div style="width:${hp}%"></div></div></div>
           <div class="score">${quiz.words.map((_, k) => `<span class="${k < r.length ? (r[k].ok ? 'o' : 'x') : k === i ? 'now' : 'e'}">${k + 1}</span>`).join('')}</div>`;
       },
       lead: (i, nn) => `第 ${i + 1} 問 / ${nn} ─ ${esc(name)}の 弱点を つけ！（最初の文字は きざんである）`,
-      footer: (r) => { const right = r.filter((x) => x.ok).length; return `▶ ${right} / ${r.length} 正解。撃退まで あと <b>${Math.max(0, need - right)}</b>問 正解じゃ！<br><span class="small">テスト中に 画面を はなれると 不正解に なるぞ。</span>`; },
+      footer: (r) => { const raw = r.filter((x) => x.ok).length, right = raw * mul; return `▶ ${raw} / ${r.length} 正解${mul > 1 ? `（🗡️ 覇者の剣で ${right}問分）` : ''}。撃退まで あと <b>${Math.max(0, need - right)}</b>問分 じゃ！<br><span class="small">テスト中に 画面を はなれると 不正解に なるぞ。</span>`; },
       reveal,
       record: (w, ok, read, timeout, left) => API.record({ type, word: w, correct: ok, read, timeout, left }),
       onHit: (ok) => { const b = $('#bossmini'); if (b && ok) b.classList.add('hitnow'); },
@@ -1070,7 +1150,7 @@ const App = (() => {
     if (!j.ok) { U.toast(j.error); S.progress = j.progress || S.progress; return showHome(); }
     S.progress = j.progress;
     if (j.pass) return victory({ title: '撃退成功！', icon: '🎁', rows: [
-      ['🐉', `忘却のドラゴンを 撃退した（${j.right} / ${j.n} 正解）`],
+      ['🐉', `忘却のドラゴンを 撃退した（${j.raw != null && j.raw !== j.right ? `${j.raw}問 正解 → 覇者の剣で ${j.right}問分` : `${j.right} / ${j.n} 正解`}）`],
       ['🛡️', `これまでに 撃退した回数：${popWins()}回`],
       ['🗡️', '取りもどした ことばは しっかり 身についている！'],
     ], talk: 'ドラゴンは 逃げていった…。でも また 別の モンスターが 来るかもしれん。ゆだんするでないぞ！' });
@@ -1078,7 +1158,7 @@ const App = (() => {
     main().innerHTML = `<div class="celebrate">
       <h1 style="color:#d9d4ff;text-shadow:0 6px 0 #2a2060,0 0 24px #8a7aff">押し返された…</h1>
       <p class="big" style="filter:drop-shadow(0 0 30px rgba(200,120,255,.8))">🐉</p>
-      <p style="font-family:var(--pop);font-size:22px">正解 ${j.right} / ${j.n}（撃退ライン ${quiz.pass}）</p>
+      <p style="font-family:var(--pop);font-size:22px">正解 ${j.raw != null && j.raw !== j.right ? `${j.raw}問（覇者の剣で ${j.right}問分）` : `${j.right} / ${j.n}`}（撃退ライン ${quiz.pass}）</p>
       <section class="parch"><h2 style="font-family:var(--title);text-align:center">📖 修行して 再戦せよ！</h2>
         <div class="rw"><span class="ic">📝</span>まちがえた ${j.wrong.length}語で、レッスンの 4ステップを もう一度</div>
         <div class="rw"><span class="ic">🔁</span>修行が 終わったら、ドラゴンと 再戦（問題は 一部 入れかわる）</div>
@@ -1214,6 +1294,7 @@ const App = (() => {
         <div class="rw"><span class="ic">🗡️</span>${words.length}の ことばを 取りもどした（合計 ${learnedWords()}語）</div>
         <div class="rw"><span class="ic">⚔️</span>書きの試練：${st.skipped && !st.testScore ? 'スキップ' : esc(st.testScore || '')}${st.testRounds > 1 ? `（再試練 ${st.testRounds - 1}回で 突破）` : ''}</div>
         <div class="rw"><span class="ic">🔥</span>連続 ${streak()}日 冒険中</div>
+        ${j && j.gold ? `<div class="rw"><span class="ic">💰</span>${j.gold}G 手に入れた！（もっているゴールド：${gold().coins}G）</div>` : ''}
       </section>
       <button class="gbtn" id="home">🏘️ 村へ もどる</button></div>`;
     $('#home').onclick = showHome;

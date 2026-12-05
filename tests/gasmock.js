@@ -49,6 +49,9 @@ http.createServer((req, res) => {
   if (req.method === 'GET' && u.pathname === '/set') { setCfg(u.searchParams.get('k'), u.searchParams.get('v')); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/course') { // 名簿の自分の行のコースを変える
     const R = sheets['名簿'].d; if (!R[0][4]) R[0][4] = 'コース'; R[1][4] = u.searchParams.get('v') || ''; res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
+  if (req.method === 'GET' && u.pathname === '/patch') { // テスト用：自分の進み具合を書きかえる（例：?js=p.gold.coins=1000）
+    const row = sheets['進捗'].d[1]; const p = JSON.parse(row[1]); new Function('p', u.searchParams.get('js'))(p); row[1] = JSON.stringify(p);
+    res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/dump') { res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); return res.end(JSON.stringify(Object.fromEntries(Object.entries(sheets).map(([k, v]) => [k, v.d])))); }
   let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => { const out = ctx.doPost({ postData: { contents: b } }); res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); res.end(out.s); });
 }).listen(Number(process.env.PORT || 8791), () => console.log('gas mock ready'));

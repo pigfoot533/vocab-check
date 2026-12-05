@@ -100,7 +100,7 @@ p { margin: 6px 0; }
 .qs.now { background: #fff3c4; border-color: var(--gold2); box-shadow: 0 0 0 4px rgba(247,201,72,.5); }
 .qs.lock { opacity: .5; }
 .village { display: flex; justify-content: space-around; font-size: 44px; margin: 6px 0 -6px; }
-.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
 .tile { font: inherit; cursor: pointer; background: linear-gradient(180deg, #8b5a2b, #6b4220); border: 4px solid #c99a5b; border-radius: 18px; text-align: center; padding: 12px 6px 10px;
   box-shadow: 0 6px 0 #4a2c12, 0 10px 18px rgba(0,0,0,.3); color: #fff3d6; }
 .tile:active { transform: translateY(4px); box-shadow: 0 2px 0 #4a2c12; }
@@ -383,3 +383,29 @@ body.another .castle-land path:last-child { fill: #0e0306; }
 body.another .castle-land g { fill: #12030a; }
 /* 村の地面：枯れ草と赤いもや */
 body.another[data-scene="village"] { background: radial-gradient(ellipse at 20% 100%, rgba(160, 20, 40, .35), transparent 55%), linear-gradient(180deg, #12040d 0%, #4a0a1f 26%, #7a1a2a 30%, #2a1a1a 30.2%, #140c0c 100%) fixed; }
+
+/* ===== ゴールド・ガチャ・アイテム ===== */
+.gold-pill { border-color: #f7c948; color: #ffe58a; }
+.gacha { text-align: center; }
+.gacha .chest { font-size: 110px; line-height: 1.1; margin: 6px 0; display: inline-block; }
+.gacha .chest.shake { animation: chestShake .15s linear infinite; }
+@keyframes chestShake { 0% { transform: rotate(-8deg); } 50% { transform: rotate(8deg) scale(1.05); } 100% { transform: rotate(-8deg); } }
+.gacha .chest.pop { animation: chestPop .6s ease-out; }
+@keyframes chestPop { 0% { transform: scale(.3); opacity: 0; } 70% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.gacha .chest.r-SSR { filter: drop-shadow(0 0 24px #ffe36b) drop-shadow(0 0 40px #ff7ad9); }
+.gacha .chest.r-SR { filter: drop-shadow(0 0 22px #9ad0ff); }
+.gacha .coins { font-family: var(--pop); font-size: 26px; margin: 4px 0 10px; }
+.gacha .earn { margin-top: 14px; text-align: left; background: rgba(0,0,0,.06); border-radius: 12px; padding: 8px 12px; }
+.gotbox { margin-top: 12px; padding: 10px 14px; border-radius: 14px; background: #fff6d8; border: 3px solid #e2a92a; font-size: 19px; }
+.gotbox.r-SSR { background: linear-gradient(135deg, #fff1b8, #ffd6f3); border-color: #ff7ad9; box-shadow: 0 0 24px rgba(255, 122, 217, .6); }
+.gotbox.r-SR { background: #e3f2ff; border-color: #5aa8ff; }
+.rare { display: inline-block; font-family: var(--pop); font-size: 12px; padding: 1px 8px; border-radius: 999px; color: #fff; vertical-align: middle; }
+.rare.r-R { background: #6b8f5a; } .rare.r-SR { background: #3d7dd8; } .rare.r-SSR { background: linear-gradient(90deg, #ff9a3d, #ff4fa8); }
+.itemrow { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px dashed rgba(0,0,0,.15); text-align: left; }
+.itemrow .iic { font-size: 34px; line-height: 1; } .itemrow .cnt2 { font-family: var(--pop); font-size: 18px; margin-left: 6px; }
+/* 抜き打ちテスト：アイテムを選ぶ */
+.itempick { background: rgba(20, 8, 40, .85); border: 2px solid #b59cf0; border-radius: 14px; padding: 10px 14px; margin: 10px auto; max-width: 620px; text-align: left; color: #fff; }
+.itempick .ipick { display: block; margin-top: 6px; font-size: 18px; cursor: pointer; }
+.itempick .ipick input { width: 22px; height: 22px; vertical-align: middle; margin-right: 6px; }
+.itempick .ipick .small { display: block; margin-left: 30px; color: #d9ccff; }
+.cmd #escape small { display: block; font-size: 12px; }
