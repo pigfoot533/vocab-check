@@ -556,12 +556,14 @@ function loadWords_(course) {
   const name = courseSheetName_(c);
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
   if (!sh || sh.getLastRow() < 2) throw new Error('「' + name + '」シートがありません（名簿のコース：' + (c || '標準') + '）');
-  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 11).getValues();
+  // 列：A 英単語、B 意味、C〜K 例文・空欄・和訳（3組）、L〜N 全訳1〜3（なくてもよい：解答のときに出す、穴のない和訳）
+  const cols = Math.max(11, Math.min(14, sh.getLastColumn ? sh.getLastColumn() : 14));
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues();
   WORDS_CACHE[c] = vals.filter(function (r) { return String(r[0]).trim(); }).map(function (r) {
     const ex = [];
     for (let i = 0; i < 3; i++) {
       const en = String(r[2 + i * 3] || '').trim();
-      if (en) ex.push({ en: en, blank: String(r[3 + i * 3] || '').trim(), ja: String(r[4 + i * 3] || '').trim() });
+      if (en) ex.push({ en: en, blank: String(r[3 + i * 3] || '').trim(), ja: String(r[4 + i * 3] || '').trim(), full: String(r[11 + i] || '').trim() });
     }
     return { word: String(r[0]).trim(), meaning: String(r[1]).trim(), ex: ex };
   });

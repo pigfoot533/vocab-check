@@ -26,12 +26,12 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8') 
 if (process.env.PROD) ctx.setupProduction(); else ctx.setup();
 const W = JSON.parse(fs.readFileSync(process.env.WORDS || path.join(__dirname, 'words-sample.json')));
 const sh = ss.insertSheet('単語'); sh.appendRow(['英単語', '意味', '例文1', '空欄1', '和訳1', '例文2', '空欄2', '和訳2', '例文3', '空欄3', '和訳3']);
-W.forEach((w) => { const r = [w.word, w.meaning]; for (let i = 0; i < 3; i++) { const e = w.ex[i]; r.push(e ? e.en : '', e ? e.blank : '', e ? e.ja : ''); } sh.appendRow(r); });
+W.forEach((w) => { const r = [w.word, w.meaning]; for (let i = 0; i < 3; i++) { const e = w.ex[i]; r.push(e ? e.en : '', e ? e.blank : '', e ? e.ja : ''); } if (w.ex.some((e) => e && e.full)) for (let i = 0; i < 3; i++) r.push((w.ex[i] && w.ex[i].full) || ''); sh.appendRow(r); });
 // コースの単語（例：COURSE=発展 COURSE_WORDS=xxx.json → 「単語_発展」シート）
 if (process.env.COURSE && process.env.COURSE_WORDS) {
   const CW = JSON.parse(fs.readFileSync(process.env.COURSE_WORDS)); const cs = ss.insertSheet('単語_' + process.env.COURSE);
   cs.appendRow(['英単語', '意味', '例文1', '空欄1', '和訳1', '例文2', '空欄2', '和訳2', '例文3', '空欄3', '和訳3']);
-  CW.forEach((w) => { const r = [w.word, w.meaning]; for (let i = 0; i < 3; i++) { const e = w.ex[i]; r.push(e ? e.en : '', e ? e.blank : '', e ? e.ja : ''); } cs.appendRow(r); });
+  CW.forEach((w) => { const r = [w.word, w.meaning]; for (let i = 0; i < 3; i++) { const e = w.ex[i]; r.push(e ? e.en : '', e ? e.blank : '', e ? e.ja : ''); } if (w.ex.some((e) => e && e.full)) for (let i = 0; i < 3; i++) r.push((w.ex[i] && w.ex[i].full) || ''); cs.appendRow(r); });
 }
 Sheet.prototype.getLastColumn = function () { return Math.max(0, ...this.d.map((r) => r.length)); };
 const setCfg = (k, v) => { const row = sheets['設定'].d.find((r) => r[0] === k); if (row) row[1] = v; else sheets['設定'].d.push([k, v]); };

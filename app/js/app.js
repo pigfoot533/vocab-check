@@ -578,7 +578,8 @@ const App = (() => {
         const ok = b.dataset.c === q.w;
         API.record({ type: 'quiz', lesson: L.n, word: q.w, correct: ok, hint: hintUsed, ms: Date.now() - t0, try: q.tries + 1 });
         main().querySelectorAll('.choice').forEach((x) => { x.disabled = true; if (x.dataset.c === q.w) x.classList.add('right'); });
-        const ja = esc(q.ex.ja.replace('（　　）', `（${S.words[q.w].meaning}）`));
+        // 解答のときは、穴のない和訳（全訳）を出す。全訳がない単語は、（　　）に意味を入れて出す
+        const ja = esc(q.ex.full || q.ex.ja.replace('（　　）', `（${S.words[q.w].meaning}）`));
         if (ok) {
           combo++; doneN++;
           $('#enemy').classList.add('hit'); $('#dmg').classList.add('show');
