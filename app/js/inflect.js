@@ -30,6 +30,8 @@ const Inflect = (() => {
     swing: ['swung', 'swung'], take: ['took', 'taken'], teach: ['taught', 'taught'], tear: ['tore', 'torn'], tell: ['told', 'told'],
     think: ['thought', 'thought'], throw: ['threw', 'thrown'], understand: ['understood', 'understood'], wake: ['woke', 'woken'],
     wear: ['wore', 'worn'], weep: ['wept', 'wept'], win: ['won', 'won'], wind: ['wound', 'wound'], write: ['wrote', 'written'],
+    withdraw: ['withdrew', 'withdrawn'], mislead: ['misled', 'misled'], undertake: ['undertook', 'undertaken'], undergo: ['underwent', 'undergone'],
+    foresee: ['foresaw', 'foreseen'], overtake: ['overtook', 'overtaken'], withstand: ['withstood', 'withstood'], misunderstand: ['misunderstood', 'misunderstood'], stride: ['strode', 'stridden'], cling: ['clung', 'clung'],
   };
   // 不規則な複数形
   const PLURAL = { child: 'children', man: 'men', woman: 'women', foot: 'feet', tooth: 'teeth', mouse: 'mice', person: 'people', goose: 'geese',
@@ -47,7 +49,7 @@ const Inflect = (() => {
   const VOWEL = /[aeiou]/;
   const capFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   // 最後の子音を重ねるか（stop → stopped）。1音節の「子音＋母音1つ＋子音」と、後ろを強く読む2音節の語
-  const DOUBLE = new Set(['admit', 'commit', 'control', 'occur', 'prefer', 'refer', 'regret', 'permit', 'submit', 'transfer', 'omit', 'equip', 'forget', 'begin', 'upset', 'compel', 'expel', 'propel', 'patrol']);
+  const DOUBLE = new Set(['admit', 'commit', 'control', 'occur', 'prefer', 'refer', 'regret', 'permit', 'submit', 'transfer', 'omit', 'equip', 'forget', 'begin', 'upset', 'compel', 'expel', 'propel', 'patrol', 'transmit', 'infer', 'confer', 'deter', 'incur', 'recur', 'rebel', 'excel', 'abhor', 'emit', 'acquit', 'overlap', 'kidnap', 'handicap', 'outrun', 'unwrap']);
   function doubles(w) {
     if (DOUBLE.has(w)) return true;
     if (/[wxy]$/.test(w)) return false;
@@ -87,9 +89,12 @@ const Inflect = (() => {
     dead: 'other', nowadays: 'other', upstairs: 'other', downstairs: 'other', abroad: 'other', alive: 'other', alone: 'other', asleep: 'other', afraid: 'other' };
   function pos(word, meaning) {
     if (POS_FIX[String(word).toLowerCase()]) return POS_FIX[String(word).toLowerCase()];
-    const m = String(meaning || '').split(/[，,、]/)[0].replace(/（[^）]*）|\([^)]*\)/g, '').trim();
+    const m = String(meaning || '').split(/[，,、；;]/)[0].replace(/（[^）]*）|\([^)]*\)/g, '').trim();
     if (/^[～~]/.test(m)) return 'other';                                     // 「～の上に」など（前置詞）
-    if (/[うくぐすずつづぬぶむゆる]$/.test(m) && !/(ゆる|ずつ)$/.test(m)) return 'verb'; // 「創造する」「乗る」「書く」
+    const w = String(word).toLowerCase();
+    // 英語の形で、動詞ではないとわかるもの（corresponding・successive・nevertheless など）
+    const notVerb = /(ing|[st]ive|ous|ful|less|ly)$/.test(w) && !/^(bring|sing|ring|string|swing|sting|wring|cling|fling|sling|spring|bless|undress|express|address)$/.test(w);
+    if (/[うくぐすつづぬぶむゆる]$/.test(m) && !/(ゆる|ずつ|のある|がある|いる)$/.test(m) && !notVerb) return 'verb'; // 「創造する」「乗る」「書く」
     if (/(い|な|の|た|だ|で|に|へ|て|も|ほど|ずつ)$/.test(m)) return 'other';  // 形容詞・副詞など
     return 'noun';
   }
@@ -112,6 +117,7 @@ const Inflect = (() => {
     if (b === ingForm(w)) return 'ing';
     if (b === w + 's' || b === w + 'es') return 's';
     if (b === w + 'ed' || b === w + 'd') return 'ed';
+    if (b === w + 'ly' || b === w.replace(/y$/, 'ily')) return 'ly';
     if (b === w + 'ing') return 'ing';
     return 'other';
   }
@@ -145,9 +151,11 @@ const Inflect = (() => {
   // 穴うめの選択肢を作る
   // q：{ w：正解の単語, ex：{ blank } }、others：ほかの選択肢の単語、info(w)：{ meaning, ex }
   // 戻り値：[{ w：もとの単語, text：表示する形 }]
+  const VERB_FORMS = ['ed', 'past', 'pp', 'ing'];
   function choices(q, others, info) {
-    const qi = info(q.w), qp = pos(q.w, qi.meaning);
+    const qi = info(q.w);
     const form = q.ex && !q.ex.noEx ? formOf(q.w, q.ex.blank) : 'base';
+    const qp = VERB_FORMS.indexOf(form) >= 0 ? 'verb' : pos(q.w, qi.meaning); // 例文で過去形・-ing なら動詞
     const blank = q.ex && !q.ex.noEx ? String(q.ex.blank) : q.w;
     const cap = /^[A-Z]/.test(blank) && !/^[A-Z]/.test(q.w);
     const shape = (s) => (cap ? capFirst(s) : s);
@@ -165,8 +173,9 @@ const Inflect = (() => {
   }
   // ほかの選択肢を選ぶ：同じ品詞（複数形なら数えられる名詞）を優先する
   function pickOthers(q, pool, info, n = 3, rnd = Math.random) {
-    const qi = info(q.w), qp = pos(q.w, qi.meaning);
+    const qi = info(q.w);
     const form = q.ex && !q.ex.noEx ? formOf(q.w, q.ex.blank) : 'base';
+    const qp = VERB_FORMS.indexOf(form) >= 0 ? 'verb' : pos(q.w, qi.meaning);
     const sh = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const cand = sh(pool.filter((x) => x !== q.w));
     const good = cand.filter((o) => { const oi = info(o); return pos(o, oi.meaning) === qp && !(qp === 'noun' && form === 's' && !countable(o, oi.ex)); });
