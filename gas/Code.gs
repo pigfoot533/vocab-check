@@ -595,7 +595,7 @@ function config_() {
     allowSkip: bool('レッスンをスキップできる（試作品用）', true),
     order: String(m['単語の順番'] || 'リスト順').trim(),
     period: String(m['使える期間'] || '').trim(),
-    always: String(m['いつでも使える人'] || '').split(/[,\s、]+/).map(function (s) { return s.trim().toLowerCase(); }).filter(String),
+    always: String(m['いつでも使える人'] || '').normalize('NFKC').split(/[,\s、]+/).map(function (s) { return s.trim().toLowerCase().replace(/^([^@-]+)-0*(\d+)$/, function (_, c, n) { return normClass_(c) + '-' + Number(n); }); }).filter(String),
     popN: num('抜き打ちテストの問題数', 15),
     popPass: num('抜き打ちテストの合格点', 11),
     finalN: num('最終試験の問題数', 30),
@@ -634,6 +634,10 @@ function periodOpen_(email) {
   if (!cfg.period) return { open: true };
   const e = String(email || '').toLowerCase();
   if (cfg.always.some(function (u) { return u === e || (u.charAt(0) === '@' && e.slice(-u.length) === u); })) return { open: true };
+  if (cfg.always.some(function (u) { return /^[^@\s]+-\d+$/.test(u); })) { // 「クラス-番号」（例：a-5）：名簿のC列（クラス）・D列（番号）で照らし合わせる
+    const cn = rosterClassNo_(e);
+    if (cn && cfg.always.indexOf(cn) >= 0) return { open: true };
+  }
   const today = today_(), ranges = [];
   cfg.period.split(/[,、\n]+/).forEach(function (part) {
     const d = part.match(/\d{4}[-\/]\d{1,2}[-\/]\d{1,2}/g);
@@ -646,6 +650,21 @@ function periodOpen_(email) {
   const next = ranges.map(function (r) { return r[0]; }).filter(function (d) { return d > today; }).sort()[0];
   const md = function (d) { return Number(d.slice(5, 7)) + '月' + Number(d.slice(8, 10)) + '日'; };
   return { open: false, message: next ? 'このアプリは ' + md(next) + ' から 使えます。それまで 待っていてね。' : 'このアプリを 使える期間は 終わりました。' };
+}
+
+// 名簿から「クラス-番号」（例：a-5）を作る。クラスは小文字・全角を半角に・「組」などを取る
+function normClass_(c) { return String(c).normalize('NFKC').trim().toLowerCase().replace(/[組年\s]/g, ''); }
+function rosterClassNo_(email) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('名簿');
+  if (!sh || sh.getLastRow() < 2) return '';
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i][0]).trim().toLowerCase() === email) {
+      const c = normClass_(rows[i][2]), n = Number(String(rows[i][3]).normalize('NFKC'));
+      return c && n ? c + '-' + n : '';
+    }
+  }
+  return '';
 }
 
 function inRoster_(email) {
@@ -787,7 +806,7 @@ function setup() {
     ['ガチャ1回のゴールド', 110, '12/21〜1/13に毎日ログインしても（最大68G）、ガチャ1回にレッスンを5回以上クリアする必要があるように決めた値'],
     ['単語の順番', 'リスト順', '「リスト順」：全員が単語シートの順番どおり。「ランダム」：生徒ごとにばらばら'],
     ['使える期間', '', '空ならいつでも。例：2026-12-16, 2026-12-21〜2027-01-13（日付や期間をカンマで区切る）'],
-    ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレスか @ドメイン をカンマで区切る'],
+    ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレス、@ドメイン、または「クラス-番号」（例：a-5。名簿のC列・D列で照らし合わせる）をカンマで区切る'],
     ['抜き打ちテストの問題数', 15, ''],
     ['抜き打ちテストの合格点', 11, ''],
     ['最終試験の問題数', 30, ''],

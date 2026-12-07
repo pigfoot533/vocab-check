@@ -47,6 +47,8 @@ http.createServer((req, res) => {
     res.writeHead(302, { Location: u.searchParams.get('return') + '#token=' + encodeURIComponent(ctx.makeToken_(ME)) }); return res.end();
   }
   if (req.method === 'GET' && u.pathname === '/set') { setCfg(u.searchParams.get('k'), u.searchParams.get('v')); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
+  if (req.method === 'GET' && u.pathname === '/classno') { // 名簿の自分の行のクラス・番号を変える
+    const R = sheets['名簿'].d[1]; R[2] = u.searchParams.get('c'); R[3] = u.searchParams.get('n'); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/course') { // 名簿の自分の行のコースを変える
     const R = sheets['名簿'].d; if (!R[0][4]) R[0][4] = 'コース'; R[1][4] = u.searchParams.get('v') || ''; res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/patch') { // テスト用：自分の進み具合を書きかえる（例：?js=p.gold.coins=1000）
