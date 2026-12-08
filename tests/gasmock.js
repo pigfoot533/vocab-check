@@ -55,6 +55,7 @@ http.createServer((req, res) => {
     const row = sheets['進捗'].d[1]; const p = JSON.parse(row[1]); new Function('p', u.searchParams.get('js'))(p); row[1] = JSON.stringify(p);
     res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/busy') { BUSY = Number(u.searchParams.get('n') || 0); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
+  if (req.method === 'GET' && u.pathname === '/run') { ctx[u.searchParams.get('fn')](); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); } // テスト用：GASの関数を実行
   if (req.method === 'GET' && u.pathname === '/dump') { res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); return res.end(JSON.stringify(Object.fromEntries(Object.entries(sheets).map(([k, v]) => [k, v.d])))); }
   let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => { const out = ctx.doPost({ postData: { contents: b } }); res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); res.end(out.s); });
 }).listen(Number(process.env.PORT || 8791), () => console.log('gas mock ready'));

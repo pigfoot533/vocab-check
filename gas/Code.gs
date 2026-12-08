@@ -512,9 +512,10 @@ function withProgress_(who, fn, write) {
     const res = fn(p);
     if (write) {
       const done = Object.keys(p.lessons || {}).filter(function (k) { return p.lessons[k].done; }).length;
-      const vals = [[who, JSON.stringify(p), new Date(), done, Math.round((p.studySec || 0) / 60), course || '標準']];
+      const r = rosterInfo_(who); // G〜I列：名簿のクラス・番号・名前（見やすくするため）
+      const vals = [[who, JSON.stringify(p), new Date(), done, Math.round((p.studySec || 0) / 60), course || '標準', r.cls, r.no, r.name]];
       if (row < 2) row = progressRow_(sh, who, true);
-      sh.getRange(row, 1, 1, 6).setValues(vals);
+      sh.getRange(row, 1, 1, 9).setValues(vals);
     }
     return res;
   });
@@ -544,7 +545,7 @@ function progressRow_(sh, who, create) {
     const sl = LockService.getScriptLock(); sl.waitLock(20000);
     try {
       row = find();
-      if (row < 2) { sh.appendRow([who]); row = find(); if (!String(sh.getRange(1, 6).getValue())) sh.getRange(1, 6).setValue('コース'); }
+      if (row < 2) { sh.appendRow([who]); row = find(); progressHeader_(sh); }
     } finally { sl.releaseLock(); }
   }
   if (row >= 2) cache.put(key, String(row), 21600);
@@ -804,6 +805,34 @@ function setupProduction() {
   const roster = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('名簿');
   if (roster && String(roster.getRange(1, 5).getValue()).trim() === '') roster.getRange(1, 5).setValue('コース'); // 空欄＝標準、「発展」＝「単語_発展」シート
   Logger.log('本番の設定にしました。「設定」シートを確認してください');
+}
+// 「進捗」シートの F〜I列の見出し
+function progressHeader_(sh) {
+  if (String(sh.getRange(1, 9).getValue()) !== '名前') sh.getRange(1, 6, 1, 4).setValues([['コース', 'クラス', '番号', '名前']]);
+}
+// 名簿のクラス・番号・名前（名簿にない人は空欄）
+function rosterInfo_(email) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('名簿');
+  const e = String(email).trim().toLowerCase();
+  if (sh && sh.getLastRow() >= 2) {
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][0]).trim().toLowerCase() === e) return { name: String(rows[i][1]).trim(), cls: String(rows[i][2]).trim(), no: rows[i][3] === '' ? '' : rows[i][3] };
+    }
+  }
+  return { name: '', cls: '', no: '' };
+}
+// 「進捗」シートの全員に、名簿のクラス・番号・名前を入れる（すでにある行の分。1回だけ手動で実行。名簿を直したときも実行してよい）
+// これからは、生徒が使うたびに自動で入る
+function fillProgressNames() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('進捗'), rs = ss.getSheetByName('名簿');
+  if (!sh || sh.getLastRow() < 2) { Logger.log('進捗シートに生徒がいません'); return; }
+  progressHeader_(sh);
+  const map = {};
+  if (rs && rs.getLastRow() >= 2) rs.getRange(2, 1, rs.getLastRow() - 1, 4).getValues().forEach(function (r) { map[String(r[0]).trim().toLowerCase()] = [String(r[2]).trim(), r[3], String(r[1]).trim()]; });
+  const emails = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  sh.getRange(2, 7, emails.length, 3).setValues(emails.map(function (r) { return map[String(r[0]).trim().toLowerCase()] || ['', '', '']; }));
+  Logger.log(emails.length + '人に 名前を 入れました');
 }
 // 生徒の記録（進み具合・学習ログ）を全部消す。12/16のテストのあと、本番の前に1回だけ実行する
 // 名簿・単語・設定は消さない
