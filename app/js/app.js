@@ -227,6 +227,7 @@ const App = (() => {
           <div class="village">${isAnother() ? '<span>🥀</span><span>🏚️</span><span>🪦</span><span>🏚️</span><span>🦇</span>' : '<span>🌳</span><span>🏠</span><span>⛪</span><span>🏡</span><span>🌲</span>'}</div>
           <div class="tiles">
             <button class="tile" id="toMap"><span class="ic">🗺️</span><span class="t">冒険マップ</span></button>
+            <button class="tile" id="toBook"><span class="ic">📖</span><span class="t">取り戻した単語</span></button>
             <button class="tile" id="toGacha"><span class="ic">🎰</span><span class="t">ガチャ</span></button>
             <button class="tile" id="toSet"><span class="ic">⚙️</span><span class="t">設定</span></button>
           </div>
@@ -237,7 +238,7 @@ const App = (() => {
           ${API.pending() ? `<p class="pending">送信待ちの記録：${API.pending()}件（電波のよい場所で自動で送ります）</p>` : ''}
         </div>
       </div>`;
-    $('#gear').onclick = showSettings; $('#toSet').onclick = showSettings; $('#toMap').onclick = showMap; $('#toGacha').onclick = showGacha;
+    $('#gear').onclick = showSettings; $('#toSet').onclick = showSettings; $('#toMap').onclick = showMap; $('#toGacha').onclick = showGacha; $('#toBook').onclick = () => showWordbook();
     const go = $('#go'); if (go) go.onclick = () => openLesson(m.cur);
     const tp = $('#toPop'); if (tp) tp.onclick = () => (pop.remedial ? remedialIntro(pop.remedial.words) : showPop(false));
     const tf = $('#toFinal'); if (tf) tf.onclick = showFinal;
@@ -582,7 +583,7 @@ const App = (() => {
         API.record({ type: 'quiz', lesson: L.n, word: q.w, correct: ok, hint: hintUsed, ms: Date.now() - t0, try: q.tries + 1 });
         main().querySelectorAll('.choice').forEach((x) => { x.disabled = true; if (x.dataset.c === q.w) x.classList.add('right'); });
         // 解答のときは、穴のない和訳（全訳）を出す。全訳がない単語は、（　　）に意味を入れて出す
-        const ja = esc(q.ex.full || q.ex.ja.replace('（　　）', `（${S.words[q.w].meaning}）`));
+        const ja = esc(fullJa(q.ex, q.w));
         if (ok) {
           combo++; doneN++; got.push(q.w); st.q1 = got; saveState(st);
           $('#enemy').classList.add('hit'); $('#dmg').classList.add('show');
@@ -630,6 +631,44 @@ const App = (() => {
   }
 
   // ===== ガチャ =====
+  // 例文の 穴のない和訳（全訳）。全訳がないときは、（　　）に意味を入れる
+  function fullJa(ex, w) { return ex.full || String(ex.ja || '').replace('（　　）', `（${S.words[w] ? S.words[w].meaning : ''}）`); }
+
+  // ---------- 取り戻した単語（終わったレッスンの単語・意味・例文・和訳の一覧。レッスンが終わるごとに増える） ----------
+  function showWordbook(open) {
+    stopAll(); setScene('night');
+    const done = Object.values(S.progress.lessons || {}).filter((L) => L.done && L.words && L.words.length).sort((a, b) => b.n - a.n);
+    const total = done.reduce((s, L) => s + L.words.length, 0);
+    const openN = open || (done[0] && done[0].n);
+    const wordHtml = (w) => {
+      const W = S.words[w]; if (!W) return '';
+      const exs = (W.ex || []).filter((e) => e.en);
+      return `<div class="wb-w" data-q="${esc((w + ' ' + W.meaning).toLowerCase())}">
+        <div class="wb-h"><b>${esc(w)}</b><button class="btn small" data-say="${esc(w)}" aria-label="${esc(w)}を聞く">🔊</button><span class="wb-m">${esc(W.meaning)}</span></div>
+        ${exs.map((e) => `<div class="wb-ex"><p class="en">${fullHtml(e)}<button class="say2" data-say="${esc(e.en)}" aria-label="例文を聞く">🔊</button></p><p class="ja">${esc(fullJa(e, w))}</p></div>`).join('')}
+      </div>`;
+    };
+    main().innerHTML = `
+      <div class="lhead"><button class="back" id="home">← 村へ</button><span class="ttl">📖 取り戻した単語</span><span class="cnt">${total}語</span></div>
+      <section class="parch wbook">
+        ${done.length ? `<input type="search" id="wbq" class="wb-q" placeholder="🔍 英単語・意味で さがす" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <p class="small muted" id="wbn"></p>
+          ${done.map((L) => `<details class="wb-l" data-n="${L.n}" ${L.n === openN ? 'open' : ''}><summary>レッスン${L.n}　${esc(region(L.n).ic + ' ' + region(L.n).name)}<small>（${L.words.length}語）</small></summary>${L.words.map(wordHtml).join('')}</details>`).join('')}`
+        : '<p class="center-t">まだ 取り戻した ことばは ない。<br>レッスンを 1つ クリアすると、ここに ことばが 集まっていくぞ！</p>'}
+      </section>`;
+    $('#home').onclick = showHome;
+    main().querySelectorAll('[data-say]').forEach((b) => b.onclick = () => { Rec.audioCtx(); Voice.speak(b.dataset.say); });
+    const q = $('#wbq');
+    if (q) q.oninput = () => {
+      const v = q.value.trim().toLowerCase(); let hit = 0;
+      main().querySelectorAll('.wb-l').forEach((d) => {
+        let n = 0; d.querySelectorAll('.wb-w').forEach((x) => { const ok = !v || x.dataset.q.includes(v); x.hidden = !ok; if (ok) n++; });
+        d.hidden = v && !n; if (v) d.open = n > 0; hit += n;
+      });
+      $('#wbn').textContent = v ? `${hit}語 見つかった` : '';
+    };
+  }
+
   function showGacha() {
     stopAll(); setScene('night');
     const g = gold(), cost = g.cost || 110, can = g.coins >= cost;
