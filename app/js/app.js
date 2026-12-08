@@ -21,7 +21,7 @@ const App = (() => {
   const region = (n) => REGIONS[Math.max(0, Math.min(REGIONS.length - 1, Math.floor((n - 1) / 6)))];
   // ガチャのアイテム（サーバーの ITEMS と同じ名前）
   const ITEMS = {
-    weaken: { ic: '🔮', name: '弱体化の魔法', rare: 'R', rate: 60, desc: '抜き打ちテストの 撃退ラインが 2問 下がる（15問中11問 → 9問）。1回 使うと なくなる。' },
+    weaken: { ic: '🔮', name: '弱体化の魔法', rare: 'R', rate: 60, desc: '抜き打ちテストの 撃退ラインが 2問 下がる（{POP}）。1回 使うと なくなる。' },
     sword: { ic: '🗡️', name: '覇者の剣', rare: 'SR', rate: 30, desc: '抜き打ちテストで 与える ダメージが 2倍（1問 正解が 2問分）。1回 使うと なくなる。' },
     wings: { ic: '🪶', name: '隼の翼', rare: 'SSR', rate: 10, desc: '抜き打ちテストから 1回だけ にげられる（たたかいを 始める前）。1回 使うと なくなる。' },
   };
@@ -669,6 +669,11 @@ const App = (() => {
     };
   }
 
+  // アイテムの説明：撃退ラインは「設定」シートの値で出す（例：15問中10問 → 8問）
+  function itemDesc(it) {
+    const c = lastConfig(), n = c.popN || 15, pass = c.popPass || 10;
+    return it.desc.replace('{POP}', `${n}問中${pass}問 → ${Math.max(1, pass - 2)}問`);
+  }
   function showGacha() {
     stopAll(); setScene('night');
     const g = gold(), cost = g.cost || 110, can = g.coins >= cost;
@@ -687,7 +692,7 @@ const App = (() => {
         </section>
         <section class="parch">
           <h2 style="font-family:var(--title);margin:0 0 8px">🎒 もちもの</h2>
-          ${Object.keys(ITEMS).map((k) => { const it = ITEMS[k]; return `<div class="itemrow"><span class="iic">${it.ic}</span><div><b>${it.name}</b> <span class="rare r-${it.rare}">${it.rare}・${it.rate}%</span> <span class="cnt2">× ${(g.items && g.items[k]) || 0}</span><div class="small">${it.desc}</div></div></div>`; }).join('')}
+          ${Object.keys(ITEMS).map((k) => { const it = ITEMS[k]; return `<div class="itemrow"><span class="iic">${it.ic}</span><div><b>${it.name}</b> <span class="rare r-${it.rare}">${it.rare}・${it.rate}%</span> <span class="cnt2">× ${(g.items && g.items[k]) || 0}</span><div class="small">${itemDesc(it)}</div></div></div>`; }).join('')}
           <p class="small muted">アイテムは、抜き打ちテストの ドラゴンが あらわれたときに 使える。</p>
           <button class="btn small" id="guide">📜 勇者の手引きを 見る</button>
         </section>
@@ -704,7 +709,7 @@ const App = (() => {
       const it = ITEMS[j.item];
       showGacha();
       $('#chest').textContent = it.ic; $('#chest').classList.add('pop', 'r-' + it.rare);
-      $('#got').innerHTML = `<div class="gotbox r-${it.rare}"><span class="rare r-${it.rare}">${it.rare}</span> <b>${it.name}</b> を 手に入れた！<div class="small">${it.desc}</div></div>`;
+      $('#got').innerHTML = `<div class="gotbox r-${it.rare}"><span class="rare r-${it.rare}">${it.rare}</span> <b>${it.name}</b> を 手に入れた！<div class="small">${itemDesc(it)}</div></div>`;
     };
   }
 
@@ -1122,12 +1127,12 @@ const App = (() => {
     const t = setTimeout(go, 2600); cleanups.push(() => clearTimeout(t));
   }
   // items：使えるアイテムの数（抜き打ちテストのときだけ）。戻り値：{ escape：にげる, use：{ weaken, sword } }
-  function bossIntro({ emoji, name, lines, startLabel, note, again, items }) {
+  function bossIntro({ emoji, name, lines, startLabel, note, again, items, pass }) {
     return new Promise((res) => {
       stopAll(); setScene('boss');
       const has = (k) => items && items[k] > 0;
       const pick = items && (has('weaken') || has('sword')) ? `<div class="itempick"><b>🎒 アイテムを 使う？</b>
-          ${['weaken', 'sword'].filter(has).map((k) => `<label class="ipick"><input type="checkbox" data-item="${k}"> ${ITEMS[k].ic} ${ITEMS[k].name}（のこり ${items[k]}）<span class="small">${k === 'weaken' ? '撃退ラインが 2問 下がる' : '1問 正解が 2問分の ダメージ'}</span></label>`).join('')}</div>` : '';
+          ${['weaken', 'sword'].filter(has).map((k) => `<label class="ipick"><input type="checkbox" data-item="${k}"> ${ITEMS[k].ic} ${ITEMS[k].name}（のこり ${items[k]}）<span class="small">${k === 'weaken' ? `撃退ラインが 2問 下がる（${pass}問 → ${Math.max(1, pass - 2)}問）` : '1問 正解が 2問分の ダメージ'}</span></label>`).join('')}</div>` : '';
       main().innerHTML = `<div class="boss-in">
         <div class="aura"><span>${emoji}</span></div>
         <div class="bossname">${esc(name)} が あらわれた！</div>
@@ -1148,7 +1153,7 @@ const App = (() => {
       startLabel: resume ? '⚔️ 続きから たたかう' : '⚔️ たたかう',
       note: leaveOk() ? 'たたかいの 途中で やめても、次は 続きから たたかえるぞ。' : 'たたかいを 始めたら、途中で やめても 次は 問題が 入れかわって 最初から やり直しじゃ。',
       again: resume ? `前回の 続きから たたかう！（${doneN + 1}問目から）` : restarted ? '前回 途中で にげたので、問題が 入れかわった！' : '',
-      items: resume ? null : gold().items,
+      items: resume ? null : gold().items, pass: quiz.pass,
     });
     if (choice.escape) {
       showLoading('隼の翼で にげている…');

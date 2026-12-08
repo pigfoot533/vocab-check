@@ -5,7 +5,7 @@ const Guide = (() => {
   function slides(c) {
     const g = { clear: c.goldClear ?? 10, replay: c.goldReplay ?? 5, replayMax: c.goldReplayMax ?? 2, login: c.goldLogin ?? 2, streak: c.goldStreak ?? 5, cost: c.gachaCost ?? 110 };
     const leave = c.leaveOk !== false, LN = c.lessonCount || 30; // レッスン数（設定シートの値）
-    const limit = c.dailyLimit ?? 5, popN = c.popN ?? 15, popPass = c.popPass ?? 11, finN = c.finalN ?? 30, finPass = c.finalPass ?? 22;
+    const limit = c.dailyLimit ?? 5, popN = c.popN ?? 15, popPass = c.popPass ?? 10, finN = c.finalN ?? 30, finPass = c.finalPass ?? 22;
     return [
       { scene: 'hero', title: '勇者の手引き', art: '<span class="g-big g-float">📜</span><span class="g-side g-float2">🧝</span>',
         lines: ['ことばの王国は、忘却の魔王に ことばを うばわれた！', '冬休みの あいだに ことばを 取りもどし、王国を 救おう。'],
@@ -26,8 +26,8 @@ const Guide = (() => {
         lines: [`レッスンを クリア：+${g.clear}G`, `クリアした レッスンに もう一度（2ステップ以上）：+${g.replay}G（1日${g.replayMax}回まで）`, `ログイン：+${g.login}G（1日1回）／ 5日 続けて ログイン：さらに +${g.streak}G`, '村の 上の「💰」で、いま 何ゴールド あるか 見られる'],
         say: `ゴールドを ためよう。レッスンを クリアすると ${g.clear}ゴールド。クリアした レッスンに もう一度 取り組むと ${g.replay}ゴールド。ログインすると ${g.login}ゴールド。5日 続けて ログインすると、さらに ${g.streak}ゴールド。` },
       { scene: 'gacha', title: `ガチャ（1回 ${g.cost}G）`, art: '<span class="g-big g-shake">🎁</span>',
-        lines: ['村の「🎰 ガチャ」から まわせる。出る アイテムは この3つ', '<span class="g-item"><b>🔮 弱体化の魔法</b>（60%）：抜き打ちテストの 撃退ラインが 2問 下がる</span>', '<span class="g-item"><b>🗡️ 覇者の剣</b>（30%）：1問 正解が 2問分の ダメージ</span>', '<span class="g-item"><b>🪶 隼の翼</b>（10%）：抜き打ちテストから 1回だけ にげられる</span>'],
-        say: `ガチャは 1回 ${g.cost}ゴールド。弱体化の魔法は 60パーセント。撃退ラインが 2問 下がる。覇者の剣は 30パーセント。1問 正解が 2問分に なる。隼の翼は 10パーセント。抜き打ちテストから 1回だけ にげられる。` },
+        lines: ['村の「🎰 ガチャ」から まわせる。出る アイテムは この3つ', `<span class="g-item"><b>🔮 弱体化の魔法</b>（60%）：抜き打ちテストの 撃退ラインが 2問 下がる（${popN}問中${popPass}問 → ${Math.max(1, popPass - 2)}問）</span>`, '<span class="g-item"><b>🗡️ 覇者の剣</b>（30%）：1問 正解が 2問分の ダメージ</span>', '<span class="g-item"><b>🪶 隼の翼</b>（10%）：抜き打ちテストから 1回だけ にげられる</span>'],
+        say: `ガチャは 1回 ${g.cost}ゴールド。弱体化の魔法は 60パーセント。撃退ラインが 2問 下がって、${Math.max(1, popPass - 2)}問に なる。覇者の剣は 30パーセント。1問 正解が 2問分に なる。隼の翼は 10パーセント。抜き打ちテストから 1回だけ にげられる。` },
       { scene: 'items', title: 'アイテムの 使いかた', art: '<span class="g-big">🐉</span><span class="g-side g-pop">🗡️</span>',
         lines: ['ドラゴンが あらわれたら、使う アイテムに ✅ を 入れて「たたかう」', '弱体化の魔法と 覇者の剣は、いっしょに 使える', '隼の翼は「にげる」ボタンで 使う（たたかいを 始める前だけ）', 'どの アイテムも、1回 使うと なくなる'],
         say: 'ドラゴンが あらわれたら、使う アイテムに チェックを 入れて、たたかう。弱体化の魔法と 覇者の剣は、いっしょに 使える。隼の翼は、にげる ボタンで 使う。どの アイテムも、1回 使うと なくなる。' },

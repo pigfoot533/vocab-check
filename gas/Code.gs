@@ -396,7 +396,7 @@ function popBegin_(p, who, id, want) {
     const used = {};
     ['weaken', 'sword'].forEach(function (k) { if (want[k] && g.items[k] > 0) { g.items[k]--; used[k] = true; } });
     q.pending.items = used;
-    if (used.weaken) q.pending.pass = Math.max(1, q.pending.pass - 2); // 弱体化の魔法：合格点 -2（15問なら 11→9）
+    if (used.weaken) q.pending.pass = Math.max(1, q.pending.pass - 2); // 弱体化の魔法：合格点 -2（15問なら 10→8）
     if (used.weaken || used.sword) logRows_(who, [{ type: 'itemUse', detail: { items: Object.keys(used), round: q.pending.round } }]);
   }
   return { ok: true, pass: q.pending.pass, items: q.pending.items || {}, progress: publicProgress_(p) };
@@ -632,7 +632,7 @@ function config_() {
     period: String(m['使える期間'] || '').trim(),
     always: String(m['いつでも使える人'] || '').normalize('NFKC').split(/[,\s、]+/).map(function (s) { return s.trim().toLowerCase().replace(/^([^@-]+)-0*(\d+)$/, function (_, c, n) { return normClass_(c) + '-' + Number(n); }); }).filter(String),
     popN: num('抜き打ちテストの問題数', 15),
-    popPass: num('抜き打ちテストの合格点', 11),
+    popPass: num('抜き打ちテストの合格点', 10),
     finalN: num('最終試験の問題数', 30),
     finalPass: num('最終試験の合格点', 22),
     finalWaitMin: num('最終試験の再挑戦まで（分）', 10),
@@ -796,6 +796,7 @@ function setupProduction() {
     '単語の順番': 'リスト順',
     '使える期間': '2026-12-16, 2026-12-21〜2027-01-13',
     'ガチャ1回のゴールド': 110,
+    '抜き打ちテストの合格点': 10,
   };
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('設定');
   const vals = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
@@ -843,7 +844,7 @@ function setup() {
     ['使える期間', '', '空ならいつでも。例：2026-12-16, 2026-12-21〜2027-01-13（日付や期間をカンマで区切る）'],
     ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレス、@ドメイン、または「クラス-番号」（例：a-5。名簿のC列・D列で照らし合わせる）をカンマで区切る'],
     ['抜き打ちテストの問題数', 15, ''],
-    ['抜き打ちテストの合格点', 11, ''],
+    ['抜き打ちテストの合格点', 10, ''],
     ['最終試験の問題数', 30, ''],
     ['最終試験の合格点', 22, ''],
     ['最終試験の再挑戦まで（分）', 10, ''],
