@@ -82,6 +82,8 @@ const App = (() => {
     if (isAnother()) return '〜 封印されし 禁断のことばを 解き放て 〜';
     try { return localStorage.getItem('app-sub') || '〜 忘却の魔王から ことばの王国を救え 〜'; } catch { return ''; }
   }
+  const leaveOk = () => lastConfig().leaveOk !== false; // 途中でやめてもよい（設定シート）
+  const awayNote = () => (leaveOk() ? '途中で やめても、次は 続きから できるぞ。' : 'テスト中に 画面を はなれると 不正解に なるぞ。');
   function lastConfig() { if (S.config) return S.config; try { return JSON.parse(localStorage.getItem('app-config') || '{}') || {}; } catch { return {}; } }
   function applyAppName(name, sub) {
     try { if (name) localStorage.setItem('app-name', name); if (sub != null) localStorage.setItem('app-sub', sub); } catch { /* なし */ }
@@ -455,7 +457,7 @@ const App = (() => {
     await steps[st.step](L, words, st, async () => {
       API.record(Object.assign({ type: 'step', lesson: L.n, step: st.step }, st.replay ? { replay: st.replay } : {}));
       API.flush();
-      st.step++; delete st.sub; saveState(st);
+      st.step++; delete st.sub; delete st.q1; saveState(st);
       if (st.step <= 4) await stepBreak(st.step - 1);
       runStep(L, words, st);
     });
@@ -488,13 +490,13 @@ const App = (() => {
     $('#skStep').onclick = () => {
       close(); stopAll();
       API.record({ type: 'skip', lesson: L.n, step: st.step });
-      st.step++; delete st.sub; saveState(st);
+      st.step++; delete st.sub; delete st.q1; saveState(st);
       runStep(L, words, st);
     };
     $('#skLesson').onclick = () => {
       close(); stopAll();
       API.record({ type: 'skip', lesson: L.n, step: 'all' });
-      st.step = 5; st.skipped = true; delete st.sub; saveState(st);
+      st.step = 5; st.skipped = true; delete st.sub; delete st.q1; saveState(st);
       runStep(L, words, st);
     };
   }
@@ -534,8 +536,9 @@ const App = (() => {
   function stepQuiz(L, words, st, next) {
     setScene('night');
     const reg = region(L.n);
-    let queue = shuffle(words).map((w) => ({ w, ex: chooseEx(w), tries: 0 }));
-    const total = queue.length; let doneN = 0, combo = 0;
+    const got = (st.q1 || []).filter((w) => words.includes(w)); // 途中から再開：正解ずみの単語は出さない
+    let queue = shuffle(words.filter((w) => !got.includes(w))).map((w) => ({ w, ex: chooseEx(w), tries: 0 }));
+    const total = words.length; let doneN = got.length, combo = 0;
     const show = () => {
       if (!queue.length) return next();
       const q = queue[0];
@@ -581,7 +584,7 @@ const App = (() => {
         // 解答のときは、穴のない和訳（全訳）を出す。全訳がない単語は、（　　）に意味を入れて出す
         const ja = esc(q.ex.full || q.ex.ja.replace('（　　）', `（${S.words[q.w].meaning}）`));
         if (ok) {
-          combo++; doneN++;
+          combo++; doneN++; got.push(q.w); st.q1 = got; saveState(st);
           $('#enemy').classList.add('hit'); $('#dmg').classList.add('show');
           const hp = $('#enemy .hp div'); if (hp) hp.style.width = Math.round((total - doneN) / total * 100) + '%';
           $('#fb').innerHTML = `<span class="ok">⭕ ${esc(pick(CHEER.right))}</span>${combo >= 2 ? ` ${combo}コンボ！` : ''}<br><span style="font-family:var(--en)">${fullHtml(q.ex)}</span><br><span class="small">${ja}</span><span class="tri">▼</span>`;
@@ -923,8 +926,8 @@ const App = (() => {
   function writingTest(opt) {
     const maxLen = Math.max(...opt.words.map((w) => w.length));
     const boxCount = Math.min(22, maxLen + 2); // 文字数が分からないよう、マスは多めに（2語以上の表現は、語と語の間を1マス空けて書く）
-    const results = [];
-    let qi = 0;
+    const results = (opt.saved || []).filter((r) => opt.words.includes(r.w)).slice(0, opt.words.length); // 途中から再開
+    let qi = results.length;
     const ask = () => {
       if (qi >= opt.words.length) return opt.done(results);
       const w = opt.words[qi], limit = 15 + 3 * w.length;
@@ -943,7 +946,7 @@ const App = (() => {
         <div class="rpg" id="res">${opt.footer(results)}<span class="tri">▼</span></div>`;
       bindHeader();
       const boxes = new HW.Boxes($('#boxes'), { count: boxCount, prefilled: w[0] });
-      const away = () => { if (document.hidden && !done) wentAway = true; };
+      const away = () => { if (document.hidden && !done && !leaveOk()) wentAway = true; };
       document.addEventListener('visibilitychange', away);
       const timer = setInterval(() => {
         if (picking) return; // 選んでいる間は、時間を止める
@@ -963,6 +966,7 @@ const App = (() => {
         // 正しく書いたつもりなのに、正解が選択肢に出なかったとき（手本の調整用の記録）
         if (!timeout && !wentAway && boxes.hasInk() && !cands.some((c) => HW.letters(c.text) === HW.letters(w))) API.record({ type: 'hwMiss', word: w, detail: { test: true, cands: cands.map((c) => c.text).join(','), misses: boxes.misses(w) } });
         results.push({ w, word: w, ok });
+        if (opt.save) opt.save(results);
         opt.record(w, ok, text, !!timeout, wentAway);
         if (opt.onHit) opt.onHit(ok, results);
         $('#ans').disabled = true;
@@ -1006,7 +1010,9 @@ const App = (() => {
       words: T.list,
       top: (i, n) => lessonHeader(L, 4, i, n),
       lead: (i, n) => (T.round === 1 ? `試練 ${i + 1} / ${n} ｜ 意味に合う ことばを 石版に きざめ（最初の文字は きざんである）` : `再試練（${T.round}回目）：全問 正解で 突破！`),
-      footer: (r) => `▶ ここまで ${r.filter((x) => x.ok).length} / ${r.length} 正解。合格は 8割以上じゃ。<br><span class="small">テスト中に 画面を はなれると 不正解に なるぞ。</span>`,
+      footer: (r) => `▶ ここまで ${r.filter((x) => x.ok).length} / ${r.length} 正解。合格は 8割以上じゃ。<br><span class="small">${awayNote()}</span>`,
+      saved: T.res,
+      save: (r) => { T.res = r.map((x) => ({ w: x.w, word: x.word, ok: x.ok })); saveState(st); },
       reveal: 'answer',
       record: (w, ok, read, timeout, left) => API.record({ type: 'test', lesson: L.n, word: w, correct: ok, read, timeout, left, round: T.round }),
       done: (results) => grade(results),
@@ -1017,7 +1023,7 @@ const App = (() => {
       const pass = T.round === 1 ? right / n >= 0.8 : wrong.length === 0;
       API.flush();
       if (pass) { st.testScore = T.round === 1 ? `${right}/${n}` : (st.testScore || `${right}/${n}`); st.testRounds = T.round; delete st.test; saveState(st); return next(); }
-      T.round++; T.list = shuffle(wrong.length ? wrong : T.list); T.unlockAt = Date.now() + 5 * 60000; T.last = `${right}/${n}`;
+      delete T.res; T.round++; T.list = shuffle(wrong.length ? wrong : T.list); T.unlockAt = Date.now() + 5 * 60000; T.last = `${right}/${n}`;
       if (T.round === 2) st.testScore = `${right}/${n}`;
       saveState(st);
       waitRetest(L, words, st, next);
@@ -1096,14 +1102,14 @@ const App = (() => {
     });
   }
   async function popBoss(quiz, restarted, rematch) {
-    const n = quiz.words.length;
+    const n = quiz.words.length, resume = !!quiz.begun && leaveOk(), doneN = resume ? loadBattle(quiz.id).length : 0;
     const choice = await bossIntro({
       emoji: '🐉', name: rematch ? '忘却のドラゴン（再戦）' : '忘却のドラゴン',
       lines: `これまでに 取りもどした ことばで たたかえ！<br>⚔️ 出題：${n}問 ／ 🛡️ 撃退ライン：${quiz.pass}問 正解`,
-      startLabel: '⚔️ たたかう',
-      note: 'たたかいを 始めたら、途中で やめても 次は 問題が 入れかわって 最初から やり直しじゃ。',
-      again: restarted ? '前回 途中で にげたので、問題が 入れかわった！' : '',
-      items: gold().items,
+      startLabel: resume ? '⚔️ 続きから たたかう' : '⚔️ たたかう',
+      note: leaveOk() ? 'たたかいの 途中で やめても、次は 続きから たたかえるぞ。' : 'たたかいを 始めたら、途中で やめても 次は 問題が 入れかわって 最初から やり直しじゃ。',
+      again: resume ? `前回の 続きから たたかう！（${doneN + 1}問目から）` : restarted ? '前回 途中で にげたので、問題が 入れかわった！' : '',
+      items: resume ? null : gold().items,
     });
     if (choice.escape) {
       showLoading('隼の翼で にげている…');
@@ -1135,13 +1141,19 @@ const App = (() => {
           <div class="score">${quiz.words.map((_, k) => `<span class="${k < r.length ? (r[k].ok ? 'o' : 'x') : k === i ? 'now' : 'e'}">${k + 1}</span>`).join('')}</div>`;
       },
       lead: (i, nn) => `第 ${i + 1} 問 / ${nn} ─ ${esc(name)}の 弱点を つけ！（最初の文字は きざんである）`,
-      footer: (r) => { const raw = r.filter((x) => x.ok).length, right = raw * mul; return `▶ ${raw} / ${r.length} 正解${mul > 1 ? `（🗡️ 覇者の剣で ${right}問分）` : ''}。撃退まで あと <b>${Math.max(0, need - right)}</b>問分 じゃ！<br><span class="small">テスト中に 画面を はなれると 不正解に なるぞ。</span>`; },
+      footer: (r) => { const raw = r.filter((x) => x.ok).length, right = raw * mul; return `▶ ${raw} / ${r.length} 正解${mul > 1 ? `（🗡️ 覇者の剣で ${right}問分）` : ''}。撃退まで あと <b>${Math.max(0, need - right)}</b>問分 じゃ！<br><span class="small">${awayNote()}</span>`; },
+      saved: loadBattle(quiz.id),
+      save: (r) => saveBattle(quiz.id, r),
       reveal,
       record: (w, ok, read, timeout, left) => API.record({ type, word: w, correct: ok, read, timeout, left }),
       onHit: (ok) => { const b = $('#bossmini'); if (b && ok) b.classList.add('hitnow'); },
-      done,
+      done: (r) => { saveBattle(null); done(r); },
     });
   }
+  // 抜き打ち・最終試験の 途中の答え（端末に保存して、続きから）
+  const BKEY = 'app-battle';
+  function loadBattle(id) { try { const b = JSON.parse(localStorage.getItem(BKEY) || 'null'); return b && b.id === id && leaveOk() ? b.res : []; } catch { return []; } }
+  function saveBattle(id, res) { try { if (id) localStorage.setItem(BKEY, JSON.stringify({ id, res: res.map((x) => ({ w: x.w, word: x.word, ok: x.ok })) })); else localStorage.removeItem(BKEY); } catch { /* なし */ } }
   async function submitResults(action, payload) {
     for (;;) {
       showLoading('けっかを 記録しています…');
@@ -1224,7 +1236,8 @@ const App = (() => {
       emoji: '👿', name: '忘却の魔王',
       lines: `王国の すべての ことばで たたかえ！<br>⚔️ 出題：${ex.words.length}問（全部の単語から） ／ 🛡️ 合格：${ex.pass}問 正解<br>🔁 挑戦：${ex.attempt}回目（最大 ${F.max}回）`,
       startLabel: '⚔️ 最終決戦に いどむ',
-      note: '試験を 始めたら、途中で やめると 不合格（1回分）に なるぞ。答えは 試験が 終わるまで 明かされない。',
+      note: leaveOk() ? '途中で やめても、次は 続きから 受けられる。答えは 試験が 終わるまで 明かされない。' : '試験を 始めたら、途中で やめると 不合格（1回分）に なるぞ。答えは 試験が 終わるまで 明かされない。',
+      again: ex.begun && leaveOk() ? `前回の 続きから（${loadBattle(ex.id).length + 1}問目から）` : '',
     });
     API.call('finalBegin', { id: ex.id }).catch(() => {});
     battle({ quiz: ex, emoji: '👿', name: '忘却の魔王', reveal: 'mark', type: 'finalAns', done: (r) => submitFinal(ex, r) });

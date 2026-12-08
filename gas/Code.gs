@@ -135,7 +135,7 @@ function publicConfig_() {
   const cfg = config_();
   return {
     dailyLimit: cfg.dailyLimit, lessonCount: lessonCount_(cfg), reviewMin: cfg.reviewMin, reviewMax: cfg.reviewMax,
-    appName: cfg.appName, subtitle: cfg.subtitle, tryAnytime: cfg.tryAnytime, allowSkip: cfg.allowSkip,
+    appName: cfg.appName, subtitle: cfg.subtitle, tryAnytime: cfg.tryAnytime, allowSkip: cfg.allowSkip, leaveOk: cfg.leaveOk,
     goldClear: cfg.goldClear, goldReplay: cfg.goldReplay, goldReplayMax: cfg.goldReplayMax, goldLogin: cfg.goldLogin, goldStreak: cfg.goldStreak, gachaCost: cfg.gachaCost,
     popN: cfg.popN, popPass: cfg.popPass, finalN: cfg.finalN, finalPass: cfg.finalPass, finalWaitMin: cfg.finalWaitMin, finalMax: cfg.finalMax,
     pronBad: cfg.pronBad, pronRatio: cfg.pronRatio, pronPairs: cfg.pronPairs, pronPairLimit: cfg.pronPairLimit, pronInsert: cfg.pronInsert, pronNeed: cfg.pronNeed, pronMatch: cfg.pronMatch, pronLowSignal: cfg.pronLowSignal
@@ -373,6 +373,7 @@ function popCreate_(p, who, forced, keep) {
 function popStart_(p, who, force) {
   const q = popState_(p);
   if (q.remedial) return { ok: true, remedial: q.remedial, progress: publicProgress_(p) };
+  if (q.pending && q.pending.begun && config_().leaveOk) return { ok: true, quiz: q.pending, resumed: true, progress: publicProgress_(p) }; // 途中でやめた → 続きから
   if (q.pending && q.pending.begun) { // 途中でやめた → 問題を入れかえて、最初から
     logRows_(who, [{ type: 'popAbandoned', detail: { round: q.pending.round } }]);
     const keep = q.round > 1 && q.lastKeep ? q.lastKeep : [];
@@ -448,7 +449,7 @@ function finalStart_(p, who) {
   const allDone = Object.keys(p.lessons).filter(function (k) { return p.lessons[k].done; }).length >= total;
   if (!allDone && !cfg.tryAnytime) return { ok: false, code: 'final-locked', error: 'すべての レッスンを 攻略すると 挑戦できます' };
   if (f.passed) return { ok: false, code: 'final-passed', error: '最終試験は もう合格しています', progress: publicProgress_(p) };
-  if (f.pending && f.pending.begun) { // 途中でやめた → 不合格1回として数える
+  if (f.pending && f.pending.begun && !cfg.leaveOk) { // 途中でやめた → 不合格1回として数える（途中でやめてもよいときは、続きから）
     f.attempts.push({ at: Date.now(), day: today_(), right: 0, n: f.pending.words.length, pass: false, abandoned: true });
     f.lastWords = f.pending.words; f.lastWrong = f.pending.words.slice(0, Math.ceil(f.pending.words.length / 2));
     f.lastFailAt = f.pending.begun; f.pending = null;
@@ -595,6 +596,7 @@ function config_() {
     subtitle: String(m['サブタイトル'] || '〜 忘却の魔王から ことばの王国を救え 〜').trim(),
     tryAnytime: bool('抜き打ち・最終試験をいつでも受けられる（試作品用）', true),
     allowSkip: bool('レッスンをスキップできる（試作品用）', true),
+    leaveOk: bool('途中でやめてもよい', true), // はい：テストの途中で画面を離れても不正解にしない・抜き打ちと最終試験は続きから
     order: String(m['単語の順番'] || 'リスト順').trim(),
     period: String(m['使える期間'] || '').trim(),
     always: String(m['いつでも使える人'] || '').normalize('NFKC').split(/[,\s、]+/).map(function (s) { return s.trim().toLowerCase().replace(/^([^@-]+)-0*(\d+)$/, function (_, c, n) { return normClass_(c) + '-' + Number(n); }); }).filter(String),
