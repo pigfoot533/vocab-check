@@ -34,6 +34,12 @@ const Guide = (() => {
       { scene: 'castle', title: '最終試験（魔王城）', art: '<span class="g-big">🏰</span><span class="g-side g-float">👑</span>',
         lines: [`${LN}レッスン 全部 クリアしたら、魔王城へ！`, `全部の ことばから ${finN}問。${finPass}問 正解で 合格`, '締切は 1月13日。毎日 少しずつ 進めよう'],
         say: `${LN}レッスン 全部 クリアしたら、魔王城へ。全部の ことばから ${finN}問。${finPass}問 正解で 合格だ。締切は 1月13日。毎日 少しずつ 進めよう。` },
+      { scene: 'help', id: 'login', title: 'ログインできないとき', art: '<span class="g-big">🔑</span><span class="g-side g-pop">🆘</span>',
+        lines: ['学校の アカウント（@aikogakuen.net）を えらぶ。自分の Gmail では 入れない', '「混んでいます」「通信できませんでした」→ 少し 待って「もう一度ためす」', '「通行証が無効」→ ⚙️設定 →「ログアウト」して、もう一度 ログイン', '画面が 白いまま・動かない → アプリを 完全に 閉じて（下から 上へ スワイプして 消す）ひらき直す', '「まだ このアプリを 使えません」や、それでも だめなとき → 画面を 先生に 見せる'],
+        say: 'ログインできないとき。学校の アカウントを えらぼう。自分の ジーメールでは 入れない。混んでいます、と 出たら、少し 待って、もう一度 ためす。通行証が 無効、と 出たら、設定から ログアウトして、もう一度 ログイン。画面が 動かないときは、アプリを 完全に 閉じて、ひらき直そう。それでも だめなら、画面を 先生に 見せよう。' },
+      { scene: 'update', id: 'update', title: '新しい版（アップデート）', art: '<span class="g-big g-spin">✨</span><span class="g-side g-float2">📱</span>',
+        lines: ['アプリが 新しくなると、ひらいたときに 自動で 受け取る', '「✨ 新しい版が とどいた！」と 出たら「ひらき直す」を おす', '出ないときは、アプリを 完全に 閉じて ひらき直す（2回 くり返すと 確実）', 'それでも 古いときは ⚙️設定 →「最新の版にする」', '途中の レッスンや テストは 消えない。続きから できる'],
+        say: '新しい版。アプリが 新しくなると、ひらいたときに 自動で 受け取る。新しい版が とどいた、と 出たら、ひらき直す、を おそう。出ないときは、アプリを 完全に 閉じて、ひらき直す。それでも 古いときは、設定の、最新の版にする、を おそう。途中の レッスンや テストは 消えないぞ。' },
       { scene: 'rule', title: '勇者の おきて', art: '<span class="g-big">🛡️</span>',
         lines: [leave ? 'レッスンや テストは、途中で やめても 続きから できる' : 'テストの 途中で 画面を はなれると、不正解に なる', 'かならず ホーム画面の アイコンから ひらく', '答えを 見たり、人に 書いてもらったりは しない', 'こまったら、先生に 相談しよう'],
         say: (leave ? '勇者の おきて。レッスンや テストは、途中で やめても 続きから できる。' : '勇者の おきて。テストの 途中で 画面を はなれると、不正解に なる。') + 'かならず ホーム画面の アイコンから ひらこう。こまったら、先生に 相談しよう。さあ、冒険の 始まりだ。' },
@@ -73,7 +79,7 @@ const Guide = (() => {
     S.timer = setTimeout(next, dur(sl));
   }
   const dur = (sl) => Math.max(6500, sl.lines.join('').length * 120);
-  function open(cfg = {}) {
+  function open(cfg = {}, startId) {
     close();
     const el = document.createElement('div'); el.className = 'guide';
     el.innerHTML = `<div class="g-box" role="dialog" aria-label="勇者の手引き">
@@ -90,7 +96,7 @@ const Guide = (() => {
     el.querySelector('#gNext').onclick = () => show(state.i + 1);
     el.querySelector('#gPlay').onclick = () => { state.playing = !state.playing; show(state.i); };
     el.querySelector('#gSound').onclick = (e) => { state.sound = !state.sound; e.target.textContent = `🔊 読み上げ：${state.sound ? 'オン' : 'オフ'}`; show(state.i); };
-    show(0);
+    show(Math.max(0, state.list.findIndex((s) => s.id === startId)));
   }
   return { open, close, _slides: slides };
 })();

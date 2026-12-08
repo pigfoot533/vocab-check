@@ -50,7 +50,7 @@ const App = (() => {
 
   // ---------- 起動 ----------
   async function start() {
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    setupUpdates();
     if (!API.loggedIn()) return showLogin();
     showLoading('冒険の記録を 読みこんでいます…');
     try {
@@ -70,6 +70,40 @@ const App = (() => {
     } catch (e) { showError(e.message); }
   }
   function onProgress(p) { if (p) S.progress = p; }
+  // ---------- 新しい版（アップデート） ----------
+  // ひらいたとき・アプリにもどったとき（30分ごと）に新しい版をさがす。届いたら「ひらき直す」ボタンを出す（途中のレッスンは続きからできる）
+  let swSetup = false, lastCheck = 0;
+  function setupUpdates() {
+    if (swSetup || !('serviceWorker' in navigator)) return; swSetup = true;
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) newVersionBanner(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || Date.now() - lastCheck < 30 * 60000) return; lastCheck = Date.now();
+      navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+    });
+  }
+  function newVersionBanner() {
+    if (document.querySelector('.newver')) return;
+    const d = document.createElement('div'); d.className = 'newver';
+    d.innerHTML = '<span>✨ 新しい版が とどいた！</span><button class="gbtn small-g" id="nvGo">ひらき直す</button>';
+    document.body.appendChild(d);
+    d.querySelector('#nvGo').onclick = () => location.reload();
+  }
+  async function appVersion() { try { const k = (await caches.keys()).find((x) => x.startsWith('app-shell-')); return k ? k.replace('app-shell-', '') : '—'; } catch { return '—'; } }
+  // 「最新の版にする」：新しい版をさがして、受け取りおわったら ひらき直す
+  async function forceUpdate() {
+    showLoading('新しい版を さがしています…（Wi-Fi で 1分ほど）');
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        await reg.update();
+        const w = reg.installing || reg.waiting;
+        if (w) await new Promise((res) => { const t = setTimeout(res, 90000); const ck = () => { if (w.state === 'activated' || w.state === 'redundant') { clearTimeout(t); res(); } }; w.addEventListener('statechange', ck); ck(); });
+      }
+    } catch { /* さがせなくても ひらき直す */ }
+    location.reload();
+  }
   // アプリの名前（「設定」シートで変えられる。ログイン前にも出せるよう、端末にも覚えておく）
   // 発展コース（Another）：コースのある生徒は、ログイン画面もホームも「Another」の見た目にする
   // ログイン前は、この端末で前にログインしたときのコース、または URL の「?another」で判断する
@@ -96,8 +130,11 @@ const App = (() => {
   function showError(msg) {
     setScene('night');
     main().innerHTML = `<div class="loading"><div class="parch" style="max-width:560px;margin:0 auto;font-family:var(--body)"><p style="font-size:44px;margin:0">😢</p><p>${esc(msg)}</p>
-      <button class="gbtn" id="retry">もう一度ためす</button></div></div>`;
+      <button class="gbtn" id="retry">もう一度ためす</button>
+      <p><button class="btn" id="help">🆘 ログインできないとき</button>${API.loggedIn() ? ' <button class="btn" id="relog">ログインし直す</button>' : ''}</p></div></div>`;
     $('#retry').onclick = start;
+    $('#help').onclick = () => Guide.open(lastConfig(), 'login');
+    const rl = $('#relog'); if (rl) rl.onclick = () => { API.logout(); showLogin(); };
   }
   function owl(text, who = isAnother() ? '影のフクロウ' : 'フクロウ先生') {
     return `<div class="rpg owl"><span class="who">${esc(who)}</span><span class="face">🦉</span>${text}<span class="tri">▼</span></div>`;
@@ -123,10 +160,12 @@ const App = (() => {
       ${msg ? `<p class="notice">${esc(msg)}</p>` : ''}
       <button class="gbtn" id="login">⚔️ 冒険をはじめる<small>（学校のGoogleアカウントでログイン）</small></button>
       <button class="btn guide-btn" id="guide">📜 勇者の手引き<small>（このアプリの 使いかた・ガチャの ひみつ）</small></button>
+      <button class="btn guide-btn" id="help">🆘 ログインできないとき</button>
       <div class="foot">冬休みクエスト ｜ 締切：${esc(fmtJa(CFG.DEADLINE || '2027-01-13'))}</div>
     </div>`;
     $('#login').onclick = API.login;
     $('#guide').onclick = () => Guide.open(lastConfig());
+    $('#help').onclick = () => Guide.open(lastConfig(), 'login');
   }
   function fmtJa(iso) { const [, m, d] = iso.split('-').map(Number); return `${m}月${d}日`; }
 
@@ -386,6 +425,7 @@ const App = (() => {
         <div>
           <section class="parch setting"><h2>📜 勇者の手引き</h2><p class="small">このアプリの 使いかたと、ゴールド・ガチャの しくみ</p><button class="btn" id="guide">▶ 見る</button></section>
           <section class="parch setting"><h2>アカウント</h2><p>${esc(S.email)}</p><button class="btn" id="logout">ログアウト</button></section>
+          <section class="parch setting"><h2>アプリの版</h2><p>いまの版：<b id="ver">…</b></p><p class="small">古い版のままのときは、下の ボタンを おしてください（Wi-Fi で）。途中の レッスンは 消えません。</p><button class="btn" id="upd">✨ 最新の版にする</button> <button class="btn" id="updHelp">❓ アップデートの しかた</button></section>
           ${cached ? '<section class="parch setting"><h2>発音判定のAI</h2><p>✅ この端末に保存ずみ</p></section>' : '<div id="aiPrep"></div>'}
           <section class="parch setting"><h2>手書きの学習データ</h2><p>この端末で覚えた、あなたの字の手本：${HW.personalCount()}文字分</p><button class="btn" id="forget">手書きの学習データを消す</button></section>
           ${S.config && (S.config.allowSkip || S.config.tryAnytime) ? '<section class="parch setting"><h2>試作品用</h2><p class="small">進み具合をすべて消して、レッスン1からやり直します。</p><button class="btn danger" id="reset">進み具合をリセット</button></section>' : ''}
@@ -399,6 +439,8 @@ const App = (() => {
     $('#home').onclick = showHome;
     $('#logout').onclick = () => { API.logout(); showLogin(); };
     $('#guide').onclick = () => Guide.open(lastConfig());
+    $('#upd').onclick = forceUpdate; $('#updHelp').onclick = () => Guide.open(lastConfig(), 'update');
+    appVersion().then((v) => { const e = $('#ver'); if (e) e.textContent = v; });
     $('#forget').onclick = () => { if (confirm('手書きの学習データを消しますか？')) { HW.forget(); showSettings(); } };
     fillAiPrep($('#aiPrep'), showSettings);
     if ($('#reset')) $('#reset').onclick = async () => {

@@ -444,6 +444,11 @@ body.another[data-scene="village"] { background: radial-gradient(ellipse at 20% 
 .g-items { background: radial-gradient(circle at 50% 50%, #3a0d5c, #12031f); }
 .g-castle { background: linear-gradient(180deg, #1a0a2e, #4a2266); }
 .g-rule { background: linear-gradient(180deg, #4a3520, #2a1a0c); }
+.g-help { background: linear-gradient(180deg, #f5a7a7, #b33a3a); }
+.g-update { background: linear-gradient(180deg, #b9f3e4, #2bb3a0); }
+/* 新しい版が とどいたとき */
+.newver { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 12px; background: #1d1747; color: #fff; border: 2px solid #ffd56b; border-radius: 16px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); font-weight: 700; max-width: calc(100vw - 32px); }
+.newver button { white-space: nowrap; }
 .g-cap { padding: 18px 20px; color: #fff; background: #0d1433; }
 .g-cap h3 { font-family: var(--title); font-size: 26px; color: var(--gold); margin: 0 0 8px; }
 .g-cap ul { margin: 0; padding-left: 20px; } .g-cap li { margin: 6px 0; font-size: 17px; line-height: 1.5; animation: gIn .6s ease-out both; }
