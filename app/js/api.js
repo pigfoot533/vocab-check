@@ -27,6 +27,7 @@ const API = (() => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const j = await r.json();
         if (!j.ok && j.code === 'auth') { logout(); }
+        if (!j.ok && j.code === 'busy' && i < tries + 2) { lastErr = new Error(j.error); tries = Math.max(tries, 6); await new Promise((res) => setTimeout(res, 1500 + Math.random() * 2500 * (i + 1))); continue; } // 混んでいる：少し待って自動でもう一度
         return j;
       } catch (e) {
         lastErr = e;

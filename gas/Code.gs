@@ -110,7 +110,10 @@ function doPost(e) {
         return json_({ ok: false, error: '不明な操作です' });
     }
   } catch (err) {
-    return json_({ ok: false, error: String(err && err.message || err) });
+    const msg = String(err && err.message || err);
+    // 混んでいてロックを待ちきれなかったとき：アプリが少し待って、自動でもう一度送る
+    if (/lock|ロック|混んで/i.test(msg)) return json_({ ok: false, code: 'busy', error: 'いま 通信が 混んでいます。少し待って、もう一度 ためしてください' });
+    return json_({ ok: false, error: msg });
   }
 }
 
@@ -484,13 +487,12 @@ function finalSubmit_(p, who, id, results) {
 }
 
 // ---------- データの読み書き ----------
+// 1人の生徒の記録を読み書きする。ロックは「生徒ごと」なので、ほかの生徒を待たせない
+// （前は全員で1つのロックを使っていたため、クラス全員が同時に開くと「ロックのタイムアウト」になった）
 function withProgress_(who, fn, write) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(25000);
-  try {
+  return userLock_(who, function () {
     const sh = sheet_('進捗', ['メール', '進捗(JSON)', '更新時刻', '完了レッスン数', '学習時間(分)']);
-    const emails = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(function (r) { return r[0]; }) : [];
-    let row = emails.indexOf(who) + 2;
+    let row = progressRow_(sh, who, false);
     let p = newProgress_();
     if (row >= 2) { try { p = JSON.parse(sh.getRange(row, 2).getValue()) || p; } catch (e) { /* 壊れていたら新しく */ } }
     // コース：名簿のコースが変わっていたら、新しいコースのレッスン1から（前のコースの記録は prev に残す）
@@ -511,14 +513,42 @@ function withProgress_(who, fn, write) {
     if (write) {
       const done = Object.keys(p.lessons || {}).filter(function (k) { return p.lessons[k].done; }).length;
       const vals = [[who, JSON.stringify(p), new Date(), done, Math.round((p.studySec || 0) / 60), course || '標準']];
-      if (row < 2) row = sh.getLastRow() + 1;
+      if (row < 2) row = progressRow_(sh, who, true);
       sh.getRange(row, 1, 1, 6).setValues(vals);
-      if (!String(sh.getRange(1, 6).getValue())) sh.getRange(1, 6).setValue('コース');
     }
     return res;
-  } finally {
-    lock.releaseLock();
+  });
+}
+// 生徒ごとのロック：全体のロックは「印をつける一瞬」だけ使い、あとは生徒ごとの印（キャッシュ）で順番を守る
+function userLock_(who, fn) {
+  const cache = CacheService.getScriptCache(), key = 'lk:' + who, token = Utilities.getUuid();
+  const until = Date.now() + 25000;
+  for (;;) {
+    const sl = LockService.getScriptLock(); sl.waitLock(20000);
+    let got = false;
+    try { if (!cache.get(key)) { cache.put(key, token, 30); got = true; } } finally { sl.releaseLock(); }
+    if (got) break;
+    if (Date.now() > until) throw new Error('混んでいます');
+    Utilities.sleep(250);
   }
+  try { return fn(); } finally { try { if (cache.get(key) === token) cache.remove(key); } catch (e) { /* 30秒で自然に消える */ } }
+}
+// 「進捗」シートで、その生徒の行（覚えておいて、毎回さがさない）。create：なければ行を足す
+function progressRow_(sh, who, create) {
+  const cache = CacheService.getScriptCache(), key = 'row:' + who;
+  const c = Number(cache.get(key));
+  if (c >= 2 && c <= sh.getLastRow() && sh.getRange(c, 1).getValue() === who) return c;
+  const find = function () { const n = sh.getLastRow(); return n > 1 ? sh.getRange(2, 1, n - 1, 1).getValues().map(function (r) { return r[0]; }).indexOf(who) + 2 : 1; };
+  let row = find();
+  if (row < 2 && create) { // 新しい生徒の行は、全体のロックの中で足す（2人が同じ行に書かないように）
+    const sl = LockService.getScriptLock(); sl.waitLock(20000);
+    try {
+      row = find();
+      if (row < 2) { sh.appendRow([who]); row = find(); if (!String(sh.getRange(1, 6).getValue())) sh.getRange(1, 6).setValue('コース'); }
+    } finally { sl.releaseLock(); }
+  }
+  if (row >= 2) cache.put(key, String(row), 21600);
+  return row;
 }
 
 function logRows_(who, events) {
@@ -529,7 +559,8 @@ function logRows_(who, events) {
     const detail = Object.assign({}, ev); ['type', 'lesson', 'word', 'at'].forEach(function (k) { delete detail[k]; });
     return [now, who, ev.at ? new Date(ev.at) : '', ev.type || '', ev.lesson || '', ev.word || '', JSON.stringify(ev.detail || detail)];
   });
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  const sl = LockService.getScriptLock(); sl.waitLock(20000); // 行の位置を決めて書く一瞬だけ、全体のロック
+  try { sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); } finally { sl.releaseLock(); }
 }
 
 // ---------- コース（生徒ごとの単語リスト） ----------

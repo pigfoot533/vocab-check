@@ -11,12 +11,12 @@ class Sheet { constructor(n) { this.n = n; this.d = []; } appendRow(r) { this.d.
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); } setFrozenRows() {} setColumnWidth() {} deleteRows(s, n) { this.d.splice(s - 1, n); } }
 const sheets = {};
 const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new Sheet(n)) };
-const props = {};
+const props = {}; const CACHE = new Map(); let BUSY = 0; // /busy?n=3：次の3回、ロックを待ちきれない（混んでいるとき）
 const b2arr = (b) => Array.from(b).map((x) => (x > 127 ? x - 256 : x)), toBuf = (x) => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x.map((v) => v & 255)));
-const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ss }, LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ss }, LockService: { getScriptLock: () => ({ waitLock() { if (BUSY > 0) { BUSY--; throw new Error('ロックのタイムアウト: 別のプロセスがロックを長時間保持していました。'); } }, releaseLock() {} }) }, CacheService: { getScriptCache: () => ({ get: (k) => (CACHE.has(k) ? CACHE.get(k) : null), put: (k, v) => CACHE.set(k, String(v)), remove: (k) => CACHE.delete(k) }) },
   Session: { getActiveUser: () => ({ getEmail: () => ME }), getEffectiveUser: () => ({ getEmail: () => ME }) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => (props[k] = v) }) },
-  Utilities: { getUuid: () => crypto.randomUUID(), base64EncodeWebSafe: (x) => toBuf(x).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
+  Utilities: { sleep: () => {}, getUuid: () => crypto.randomUUID(), base64EncodeWebSafe: (x) => toBuf(x).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
     base64DecodeWebSafe: (s) => b2arr(Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')), computeHmacSha256Signature: (v, k) => b2arr(crypto.createHmac('sha256', k).update(v).digest()),
     newBlob: (x) => ({ getBytes: () => b2arr(toBuf(x)), getDataAsString: () => toBuf(x).toString('utf8') }),
     formatDate: (d, tz, f) => { const j = new Date(d.getTime() + 9 * 3600000).toISOString(); return f === 'yyyy-MM-dd' ? j.slice(0, 10) : j.slice(0, 19).replace('T', ' '); } },
@@ -54,6 +54,7 @@ http.createServer((req, res) => {
   if (req.method === 'GET' && u.pathname === '/patch') { // テスト用：自分の進み具合を書きかえる（例：?js=p.gold.coins=1000）
     const row = sheets['進捗'].d[1]; const p = JSON.parse(row[1]); new Function('p', u.searchParams.get('js'))(p); row[1] = JSON.stringify(p);
     res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
+  if (req.method === 'GET' && u.pathname === '/busy') { BUSY = Number(u.searchParams.get('n') || 0); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/dump') { res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); return res.end(JSON.stringify(Object.fromEntries(Object.entries(sheets).map(([k, v]) => [k, v.d])))); }
   let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => { const out = ctx.doPost({ postData: { contents: b } }); res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); res.end(out.s); });
 }).listen(Number(process.env.PORT || 8791), () => console.log('gas mock ready'));
