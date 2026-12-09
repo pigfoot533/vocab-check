@@ -416,6 +416,65 @@ const App = (() => {
   }
 
   // ---------- 設定 ----------
+  // ---------- 手書きの調整：生徒の字を、その場で手本として覚える ----------
+  function showHwTune(ch = 'e') {
+    stopAll(); setScene('night');
+    const MAIN = ['e', 'c', 'a', 'o'], N = 3;
+    const others = 'bdfghijklmnpqrstuvwxyz'.split('');
+    main().innerHTML = `
+      <div class="lhead"><button class="back" id="back">← 設定</button><span class="ttl">手書きの調整</span><span class="cnt"></span></div>
+      <section class="parch hwt">
+        <div class="hwt-pick" id="pick"></div>
+        <div class="hwt-more"><label class="small">ほかの文字：<select id="other"><option value="">—</option>${others.map((x) => `<option>${x}</option>`).join('')}</select></label></div>
+        <p class="hwt-say">下の 3つの マスに、<b class="hwt-ch">${ch}</b> を ふだんどおりに 書こう（1マスに 1文字）。<br><span class="small">赤い線（下から2本目）に のせて書く。書くと、いま どう読まれるかが マスの下に 出るよ。</span></p>
+        <div id="boxes"></div>
+        <div class="hwt-read" id="read"></div>
+        ${TOOLS}
+        <div class="row center-t"><button class="btn primary" id="learn" disabled>✅ この字を「${ch}」として 覚える</button></div>
+        <div class="rpg" id="msg">各文字 3〜6回くらい 覚えさせると、読まれやすく なるぞ。覚えたあとに もう一度 書いて、✅ が出るか 確かめよう。<span class="tri">▼</span></div>
+        <p class="small hwt-count" id="count"></p>
+      </section>`;
+    $('#back').onclick = showSettings;
+    const pick = $('#pick');
+    const counts = () => {
+      pick.innerHTML = MAIN.concat(MAIN.includes(ch) ? [] : [ch]).map((x) => `<button class="btn hwt-b${x === ch ? ' on' : ''}" data-ch="${x}">${x}<small>${HW.personalOf(x) ? '覚えた ' + HW.personalOf(x) : 'まだ'}</small></button>`).join('');
+      pick.querySelectorAll('[data-ch]').forEach((b) => { b.onclick = () => showHwTune(b.dataset.ch); });
+      const n = HW.personalOf(ch);
+      $('#count').innerHTML = n ? `「${ch}」は ${n}回分 覚えています（最大10）。 <button class="btn small" id="forgetCh">「${ch}」の 手本を消す</button>` : `「${ch}」は まだ 覚えていません。`;
+      if (n) $('#forgetCh').onclick = () => { if (confirm(`「${ch}」の 手本を 消しますか？`)) { HW.forget(ch); showHwTune(ch); } };
+    };
+    $('#other').onchange = (e) => { if (e.target.value) showHwTune(e.target.value); };
+    // マスごとに、いまの読み取り結果を出す
+    const show = () => {
+      const out = boxes.cells.map((c) => {
+        if (!c.strokes.length) return '<span class="hwt-r"> </span>';
+        const cands = HW.recognize(c.strokes), top = cands[0] ? cands[0].ch : '?';
+        const ok = HW.looksLike(cands, ch);
+        return `<span class="hwt-r ${ok ? 'ok' : 'ng'}">${ok ? '✅' : '❌'} ${esc(top)}</span>`;
+      });
+      $('#read').innerHTML = out.join('');
+      $('#learn').disabled = !boxes.hasInk();
+    };
+    const boxes = new HW.Boxes($('#boxes'), { count: N, onChange: show });
+    cleanups.push(() => boxes.destroy());
+    bindTools(boxes);
+    $('#learn').onclick = () => {
+      let n = 0;
+      boxes.cells.forEach((c) => {
+        const st = HW.cleanStrokes(c.strokes);
+        if (!st.length) return;
+        const before = HW.recognize(c.strokes, { baseOnly: true }).slice(0, 3).map((x) => x.ch + Math.round(x.score * 100) / 100).join(' ');
+        HW.learn(ch, HW.boxToUnits(st));
+        // 先生が あとで 全員用の手本を 直せるように、線の形を 学習ログに送る
+        API.record({ type: 'hwSample', word: ch, detail: { exp: ch, top: before, s: c.strokes.map((s2) => s2.filter((_, k) => k % 3 === 0 || k === s2.length - 1).map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])) } });
+        n++;
+      });
+      boxes.clear(); show(); counts();
+      $('#msg').innerHTML = `<span class="ok">「${ch}」を ${n}つ 覚えたぞ！</span> もう一度 書いて、✅ が出るか ためしてみよう。<span class="tri">▼</span>`;
+      API.flush();
+    };
+    counts(); show();
+  }
   async function showSettings() {
     stopAll(); setScene('night');
     const cached = await Voice.modelReady();
@@ -427,7 +486,7 @@ const App = (() => {
           <section class="parch setting"><h2>アカウント</h2><p>${esc(S.email)}</p><button class="btn" id="logout">ログアウト</button></section>
           <section class="parch setting"><h2>アプリの版</h2><p>いまの版：<b id="ver">…</b></p><p class="small">古い版のままのときは、下の ボタンを おしてください（Wi-Fi で）。途中の レッスンは 消えません。</p><button class="btn" id="upd">✨ 最新の版にする</button> <button class="btn" id="updHelp">❓ アップデートの しかた</button></section>
           ${cached ? '<section class="parch setting"><h2>発音判定のAI</h2><p>✅ この端末に保存ずみ</p></section>' : '<div id="aiPrep"></div>'}
-          <section class="parch setting"><h2>手書きの学習データ</h2><p>この端末で覚えた、あなたの字の手本：${HW.personalCount()}文字分</p><button class="btn" id="forget">手書きの学習データを消す</button></section>
+          <section class="parch setting"><h2>✍️ 手書きの調整</h2><p class="small">e・c・a・o などが 正しく読まれないときは、ここで あなたの字を 覚えさせよう。</p><p>この端末で覚えた、あなたの字の手本：${HW.personalCount()}文字分</p><button class="btn" id="hwtune">✍️ 手書きを調整する</button> <button class="btn" id="forget">学習データを 全部消す</button></section>
           ${S.config && (S.config.allowSkip || S.config.tryAnytime) ? '<section class="parch setting"><h2>試作品用</h2><p class="small">進み具合をすべて消して、レッスン1からやり直します。</p><button class="btn danger" id="reset">進み具合をリセット</button></section>' : ''}
         </div>
         <section class="parch setting small"><h2>このアプリについて</h2>
@@ -442,6 +501,7 @@ const App = (() => {
     $('#upd').onclick = forceUpdate; $('#updHelp').onclick = () => Guide.open(lastConfig(), 'update');
     appVersion().then((v) => { const e = $('#ver'); if (e) e.textContent = v; });
     $('#forget').onclick = () => { if (confirm('手書きの学習データを消しますか？')) { HW.forget(); showSettings(); } };
+    $('#hwtune').onclick = () => showHwTune();
     fillAiPrep($('#aiPrep'), showSettings);
     if ($('#reset')) $('#reset').onclick = async () => {
       if (!confirm('本当に進み具合をリセットしますか？（試作品用）')) return;

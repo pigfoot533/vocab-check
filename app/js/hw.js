@@ -253,7 +253,12 @@ const HW = (() => {
     list.forEach((s) => addTemplate(ch, s, true));
   }
   function personalCount() { return Object.keys(personal).reduce((a, k) => a + personal[k].length, 0); }
-  function forget() { personal = {}; try { localStorage.removeItem(KEY); } catch { /* なし */ } for (let i = templates.length - 1; i >= 0; i--) if (templates[i].personal) templates.splice(i, 1); }
+  function forget(ch) { // ch を渡すと、その文字の分だけ消す
+    if (ch) delete personal[ch]; else personal = {};
+    try { if (Object.keys(personal).length) localStorage.setItem(KEY, JSON.stringify(personal)); else localStorage.removeItem(KEY); } catch { /* なし */ }
+    for (let i = templates.length - 1; i >= 0; i--) if (templates[i].personal && (!ch || templates[i].ch === ch)) templates.splice(i, 1);
+  }
+  function personalOf(ch) { return (personal[ch] || []).length; }
 
   // マスの中の座標（0〜1）を、手本の単位に直す
   function boxToUnits(strokesBox) {
@@ -519,5 +524,5 @@ const HW = (() => {
   Boxes.ERASER = 0.07; // 消しゴムの大きさ（マスの高さに対する半径）
   // 比べるための文字だけの形（空白・ハイフン・アポストロフィなどを除く。nuclear arms → nucleararms）
   const onlyLetters = (w) => String(w || '').toLowerCase().replace(/[^a-z]/g, '');
-  return { letters: onlyLetters, recognize, looksLike, stemRise, cleanStrokes, learn, forget, personalCount, Boxes, GUIDE, UNIT, ASPECT, RULE, boxToUnits, _BASE: BASE, _EXTRA: EXTRA, _UPPER: UPPER, _REAL: REAL, _templates: templates };
+  return { letters: onlyLetters, recognize, looksLike, stemRise, cleanStrokes, learn, forget, personalCount, personalOf, Boxes, GUIDE, UNIT, ASPECT, RULE, boxToUnits, _BASE: BASE, _EXTRA: EXTRA, _UPPER: UPPER, _REAL: REAL, _templates: templates };
 })();
