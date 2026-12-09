@@ -4,7 +4,8 @@ const Guide = (() => {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function slides(c) {
     const g = { clear: c.goldClear ?? 10, replay: c.goldReplay ?? 5, replayMax: c.goldReplayMax ?? 2, login: c.goldLogin ?? 2, streak: c.goldStreak ?? 5, cost: c.gachaCost ?? 110 };
-    const leave = c.leaveOk !== false, LN = c.lessonCount || 30; // レッスン数（設定シートの値）
+    const leave = c.leaveOk !== false, LN = c.lessonCount || 30;
+    const dl = String((window.APP_CONFIG || {}).DEADLINE || '2027-01-14').split('-'), DL = `${Number(dl[1])}月${Number(dl[2])}日`; // 締切（app/config.js の DEADLINE） // レッスン数（設定シートの値）
     const limit = c.dailyLimit ?? 5, popN = c.popN ?? 15, popPass = c.popPass ?? 10, finN = c.finalN ?? 30, finPass = c.finalPass ?? 22;
     return [
       { scene: 'hero', title: '勇者の手引き', art: '<span class="g-big g-float">📜</span><span class="g-side g-float2">🧝</span>',
@@ -32,8 +33,8 @@ const Guide = (() => {
         lines: ['ドラゴンが あらわれたら、使う アイテムに ✅ を 入れて「たたかう」', '弱体化の魔法と 覇者の剣は、いっしょに 使える', '隼の翼は「にげる」ボタンで 使う（たたかいを 始める前だけ）', 'どの アイテムも、1回 使うと なくなる'],
         say: 'ドラゴンが あらわれたら、使う アイテムに チェックを 入れて、たたかう。弱体化の魔法と 覇者の剣は、いっしょに 使える。隼の翼は、にげる ボタンで 使う。どの アイテムも、1回 使うと なくなる。' },
       { scene: 'castle', title: '最終試験（魔王城）', art: '<span class="g-big">🏰</span><span class="g-side g-float">👑</span>',
-        lines: [`${LN}レッスン 全部 クリアしたら、魔王城へ！`, `全部の ことばから ${finN}問。${finPass}問 正解で 合格`, '締切は 1月13日。毎日 少しずつ 進めよう'],
-        say: `${LN}レッスン 全部 クリアしたら、魔王城へ。全部の ことばから ${finN}問。${finPass}問 正解で 合格だ。締切は 1月13日。毎日 少しずつ 進めよう。` },
+        lines: [`${LN}レッスン 全部 クリアしたら、魔王城へ！`, `全部の ことばから ${finN}問。${finPass}問 正解で 合格`, `締切は ${DL}。毎日 少しずつ 進めよう`],
+        say: `${LN}レッスン 全部 クリアしたら、魔王城へ。全部の ことばから ${finN}問。${finPass}問 正解で 合格だ。締切は ${DL}。毎日 少しずつ 進めよう。` },
       { scene: 'help', id: 'login', title: 'ログインできないとき', art: '<span class="g-big">🔑</span><span class="g-side g-pop">🆘</span>',
         lines: ['学校の アカウント（@aikogakuen.net）を えらぶ。自分の Gmail では 入れない', '「混んでいます」「通信できませんでした」→ 少し 待って「もう一度ためす」', '「通行証が無効」→ ⚙️設定 →「ログアウト」して、もう一度 ログイン', '画面が 白いまま・動かない → アプリを 完全に 閉じて（下から 上へ スワイプして 消す）ひらき直す', '「まだ このアプリを 使えません」や、それでも だめなとき → 画面を 先生に 見せる'],
         say: 'ログインできないとき。学校の アカウントを えらぼう。自分の ジーメールでは 入れない。混んでいます、と 出たら、少し 待って、もう一度 ためす。通行証が 無効、と 出たら、設定から ログアウトして、もう一度 ログイン。画面が 動かないときは、アプリを 完全に 閉じて、ひらき直そう。それでも だめなら、画面を 先生に 見せよう。' },

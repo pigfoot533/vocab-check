@@ -161,7 +161,7 @@ const App = (() => {
       <button class="gbtn" id="login">⚔️ 冒険をはじめる<small>（学校のGoogleアカウントでログイン）</small></button>
       <button class="btn guide-btn" id="guide">📜 勇者の手引き<small>（このアプリの 使いかた・ガチャの ひみつ）</small></button>
       <button class="btn guide-btn" id="help">🆘 ログインできないとき</button>
-      <div class="foot">冬休みクエスト ｜ 締切：${esc(fmtJa(CFG.DEADLINE || '2027-01-13'))}</div>
+      <div class="foot">冬休みクエスト ｜ 締切：${esc(fmtJa(CFG.DEADLINE || '2027-01-14'))}</div>
     </div>`;
     $('#login').onclick = API.login;
     $('#guide').onclick = () => Guide.open(lastConfig());
@@ -201,7 +201,7 @@ const App = (() => {
     const done = Object.keys(P.lessons).filter((k) => P.lessons[k].done).length;
     let cur = 0; for (let n = 1; n <= total; n++) { const s = lessonStatus(n); if (s === 'next' || s === 'doing') { cur = n; break; } }
     const left = total - done;
-    const deadline = new Date((CFG.DEADLINE || '2027-01-13') + 'T23:59:59+09:00');
+    const deadline = new Date((CFG.DEADLINE || '2027-01-14') + 'T23:59:59+09:00');
     const daysLeft = Math.max(0, Math.ceil((deadline - new Date(S.today + 'T00:00:00+09:00')) / 86400000));
     const needPerDay = daysLeft ? left / daysLeft : left;
     const todayLeft = Math.max(0, P.dailyLimit - P.todayCount);
@@ -838,7 +838,7 @@ const App = (() => {
     el.innerHTML = `<section class="parch aiprep"><h2>🎙️ 発音判定のAIを 準備しよう</h2>${DL_HTML}</section>`;
     bindDownload(() => { el.innerHTML = '<section class="parch aiprep"><h2>✅ 発音判定のAIを 準備できた！</h2><p>この端末に 保存したので、次からは すぐ 使えます。</p></section>'; if (after) after(); });
   }
-  // 使える期間の前・あと（例：12/16の準備のあと、12/21まで）
+  // 使える期間の前・あと（例：12/16より前、1/14のあと）
   function showClosed(msg) {
     setScene('night');
     main().innerHTML = `<div class="loading"><div class="parch" style="max-width:600px;margin:0 auto;font-family:var(--body)"><p style="font-size:44px;margin:0">🏰</p><p>${esc(msg)}</p>
