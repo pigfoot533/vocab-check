@@ -140,7 +140,7 @@ function publicConfig_() {
     dailyLimit: cfg.dailyLimit, lessonCount: lessonCount_(cfg), reviewMin: cfg.reviewMin, reviewMax: cfg.reviewMax,
     appName: cfg.appName, subtitle: cfg.subtitle, tryAnytime: cfg.tryAnytime, allowSkip: cfg.allowSkip, leaveOk: cfg.leaveOk,
     goldClear: cfg.goldClear, goldReplay: cfg.goldReplay, goldReplayMax: cfg.goldReplayMax, goldLogin: cfg.goldLogin, goldStreak: cfg.goldStreak, gachaCost: cfg.gachaCost,
-    popN: cfg.popN, popPass: cfg.popPass, finalN: cfg.finalN, finalPass: cfg.finalPass, finalWaitMin: cfg.finalWaitMin, finalMax: cfg.finalMax,
+    popN: cfg.popN, popPass: cfg.popPass, popMaxGap: cfg.popMaxGap, finalN: cfg.finalN, finalPass: cfg.finalPass, finalWaitMin: cfg.finalWaitMin, finalMax: cfg.finalMax,
     pronBad: cfg.pronBad, pronRatio: cfg.pronRatio, pronPairs: cfg.pronPairs, pronPairLimit: cfg.pronPairLimit, pronInsert: cfg.pronInsert, pronNeed: cfg.pronNeed, pronMatch: cfg.pronMatch, pronLowSignal: cfg.pronLowSignal
   };
 }
@@ -327,7 +327,7 @@ function displayName_(email) {
 }
 
 // ---------- 抜き打ちテスト ----------
-// 決まり：レッスンを始めるときにランダムで出る。1日に1回まで。前回から3日たったら必ず出す（4日以上あかない）
+// 決まり：レッスンを始めるときにランダムで出る。1日に1回まで。前回から「抜き打ちテストの最大間隔（日）」（ふつう5日）たったら必ず出す
 // 不合格なら、まちがえた単語でレッスンの4ステップ（補習）→ もう一度テスト。合格するまで次のレッスンに進めない
 function popState_(p) { return (p.pop = p.pop || { history: [], lastDay: '', pending: null, remedial: null, round: 0 }); }
 function publicPop_(p) {
@@ -346,7 +346,7 @@ function popDue_(p) {
   if (!done.length || q.lastDay === day) return false;
   const firstDone = done.map(function (k) { return p.lessons[k].doneDay; }).filter(String).sort()[0] || day;
   const since = daysBetween_(q.lastDay || firstDone, day);
-  if (since >= 3) return true;           // 3日たったら必ず
+  if (since >= config_().popMaxGap) return true; // 最大間隔（ふつう5日）たったら必ず
   if (since <= 0) return false;
   return Math.random() < 0.35;           // それまではときどき
 }
@@ -634,6 +634,7 @@ function config_() {
     always: String(m['いつでも使える人'] || '').normalize('NFKC').split(/[,\s、]+/).map(function (s) { return s.trim().toLowerCase().replace(/^([^@-]+)-0*(\d+)$/, function (_, c, n) { return normClass_(c) + '-' + Number(n); }); }).filter(String),
     popN: num('抜き打ちテストの問題数', 15),
     popPass: num('抜き打ちテストの合格点', 10),
+    popMaxGap: Math.max(1, num('抜き打ちテストの最大間隔（日）', 5)),
     finalN: num('最終試験の問題数', 30),
     finalPass: num('最終試験の合格点', 22),
     finalWaitMin: num('最終試験の再挑戦まで（分）', 10),
@@ -874,6 +875,7 @@ function setup() {
     ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレス、@ドメイン、または「クラス-番号」（例：a-5。名簿のC列・D列で照らし合わせる）をカンマで区切る'],
     ['抜き打ちテストの問題数', 15, ''],
     ['抜き打ちテストの合格点', 10, ''],
+    ['抜き打ちテストの最大間隔（日）', 5, '前回の抜き打ちテストから、この日数たったら必ず出す（それまでは、レッスンを始めるときにときどき出る）'],
     ['最終試験の問題数', 30, ''],
     ['最終試験の合格点', 22, ''],
     ['最終試験の再挑戦まで（分）', 10, ''],
