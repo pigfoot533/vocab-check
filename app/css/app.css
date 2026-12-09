@@ -478,11 +478,11 @@ body.another .wb-ex .ja { color: inherit; opacity: .85; }
 
 /* 手書きの調整 */
 .hwt { max-width: 560px; margin: 0 auto; }
-.hwt-pick { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-.hwt-b { font-size: 28px; min-width: 64px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
-.hwt-b small { font-size: 11px; }
+.hwt-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.hwt-b { font-size: 22px; min-width: 0; padding: 4px 0 2px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.hwt-b small { font-size: 10px; min-height: 1.1em; }
+.hwt-b.got small { color: #ffd76a; }
 .hwt-b.on { outline: 3px solid #e3b341; }
-.hwt-more { text-align: center; margin: 6px 0; }
 .hwt-say { text-align: center; }
 .hwt-ch { font-size: 1.6em; color: #b3261e; }
 .hwt-read { display: flex; justify-content: center; gap: 6px; }

@@ -34,7 +34,7 @@ const cfg = `window.APP_CONFIG={GAS_LOGIN_URL:'${API}/login',GAS_API_URL:'${API}
   const log = (await (await fetch(API + '/dump')).json())['学習ログ'] || [];
   const hs = log.filter((r) => r[3] === 'hwSample'); console.log('学習ログ hwSample:', hs.length, '行', hs[0] ? String(hs[0][6]).slice(0, 80) : '');
   if (hs.length !== 3) issues.push('hwSample が3行送られていない');
-  await p.click('[data-ch="c"]'); await p.waitForSelector('.hwt-b.on[data-ch="c"]');
+  await p.click('[data-ch="z"]'); await p.waitForSelector('.hwt-b.on[data-ch="z"]');
   await p.click('[data-ch="a"]'); await p.waitForSelector('#forgetCh'); await p.click('#forgetCh'); console.log('消した後:', await p.textContent('#count'));
   if (await p.evaluate(() => HW.personalOf('a')) !== 0) issues.push('a の手本が消えない');
   await c.close(); const c2 = await b.newContext({ ...require('playwright').devices['iPad (gen 7)'], serviceWorkers: 'block' });
