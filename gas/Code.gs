@@ -148,7 +148,7 @@ function publicConfig_() {
 // レッスン数。発展コース（名簿にコースのある生徒）は、単語が少なければレッスン数を減らす
 // （1レッスンが「発展コースの1レッスンの最低語数」より少なくならないように。例：100語・最低10語 → 10レッスン）
 function lessonCount_(cfg) {
-  const n = loadWords_().length;
+  const n = loadWords_().filter(function (w) { return !w.lesson; }).length; // O列でレッスンを決めた単語は、レッスン数の計算に入れない
   let t = cfg.lessonCount > 0 ? cfg.lessonCount : Math.max(1, Math.ceil(n / cfg.newPerLesson));
   if (CUR_COURSE) t = Math.min(t, Math.max(1, Math.floor(n / Math.max(1, cfg.courseMinPer))));
   return Math.max(1, Math.min(t, n));
@@ -173,10 +173,13 @@ function startLesson_(p, who, n) {
   if (used >= cfg.dailyLimit) {
     return { ok: false, code: 'limit', error: '今日はもう' + cfg.dailyLimit + 'レッスン始めました。続きは明日！' };
   }
-  const words = loadWords_().map(function (w) { return w.word; });
+  const all = loadWords_();
+  const words = all.filter(function (w) { return !w.lesson; }).map(function (w) { return w.word; });
+  // O列（レッスン）に番号のある単語は、そのレッスンに足す（ほかのレッスンの分け方は変わらない）
+  const pinned = all.filter(function (w) { return w.lesson === n; }).map(function (w) { return w.word; });
   // 単語の順番：「リスト順」なら全員が単語シートの順番どおり、「ランダム」なら生徒ごとにばらばら
   const order = cfg.order === 'ランダム' ? seededShuffle_(words, hash_(who + '|order')) : words;
-  const fresh = lessonSlice_(order, total, n);
+  const fresh = lessonSlice_(order, total, n).concat(pinned);
   const review = pickReview_(p, n, fresh, cfg);
   const lesson = { n: n, words: fresh, review: review, startedAt: Date.now(), startedDay: day, done: false, steps: {} };
   p.lessons[n] = lesson;
@@ -590,7 +593,8 @@ function loadWords_(course) {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
   if (!sh || sh.getLastRow() < 2) throw new Error('「' + name + '」シートがありません（名簿のコース：' + (c || '標準') + '）');
   // 列：A 英単語、B 意味、C〜K 例文・空欄・和訳（3組）、L〜N 全訳1〜3（なくてもよい：解答のときに出す、穴のない和訳）
-  const cols = Math.max(11, Math.min(14, sh.getLastColumn ? sh.getLastColumn() : 14));
+  // O レッスン（なくてもよい）：番号を書くと、その単語はそのレッスンに入る（例：8 → レッスン8に追加）。空欄なら、順番どおりに均等に分ける
+  const cols = Math.max(11, Math.min(15, sh.getLastColumn ? sh.getLastColumn() : 15));
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues();
   WORDS_CACHE[c] = vals.filter(function (r) { return String(r[0]).trim(); }).map(function (r) {
     const ex = [];
@@ -598,7 +602,8 @@ function loadWords_(course) {
       const en = String(r[2 + i * 3] || '').trim();
       if (en) ex.push({ en: en, blank: String(r[3 + i * 3] || '').trim(), ja: String(r[4 + i * 3] || '').trim(), full: String(r[11 + i] || '').trim() });
     }
-    return { word: String(r[0]).trim(), meaning: String(r[1]).trim(), ex: ex };
+    const L = Math.floor(Number(r[14]) || 0);
+    return L > 0 ? { word: String(r[0]).trim(), meaning: String(r[1]).trim(), ex: ex, lesson: L } : { word: String(r[0]).trim(), meaning: String(r[1]).trim(), ex: ex };
   });
   return WORDS_CACHE[c];
 }
