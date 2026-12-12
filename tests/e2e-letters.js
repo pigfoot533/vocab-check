@@ -1,0 +1,46 @@
+// 先生からの手紙：「お知らせ」シートの宛先・日付・出す/出さないで、生徒に見える手紙が決まる。生徒は読むだけ
+const { chromium } = require('playwright'); const path = require('path'); const fs = require('fs');
+const API = 'http://localhost:8791', APP = 'http://localhost:8792/app/index.html', OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true });
+const ev = async (js) => (await fetch(API + '/eval?js=' + encodeURIComponent(js))).text();
+const cfg = `window.APP_CONFIG={GAS_LOGIN_URL:'${API}/login',GAS_API_URL:'${API}/api',DEADLINE:'2027-01-14'};`;
+(async () => {
+  const issues = [];
+  await fetch(API + '/classno?c=' + encodeURIComponent('2組') + '&n=5');
+  await ev(`(function(){ const sh=SpreadsheetApp.getActiveSpreadsheet().insertSheet('お知らせ'); sh.appendRow(['日付','宛先','タイトル','本文','出す']);
+    const d=(k)=>new Date(Date.now()+k*86400000);
+    sh.appendRow([d(-2),'','全員へ','毎日 少しずつ。\\nくわしくは https://example.com/info を見てね','はい']);
+    sh.appendRow([d(-1),'2組','2組のみなさんへ','明日は 小テストです','']);
+    sh.appendRow([d(-1),'3組','3組だけ','見えてはいけない','はい']);
+    sh.appendRow([d(-1),'2-5','2組5番さん','よくがんばっています','はい']);
+    sh.appendRow([d(1),'','未来の手紙','まだ見えない','はい']);
+    sh.appendRow([d(-1),'','かくした手紙','見えない','いいえ']);
+    return 1; })()`);
+  const b = await chromium.launch(); const c = await b.newContext({ viewport: { width: 1180, height: 820 }, serviceWorkers: 'block' });
+  await c.route('**/app/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: cfg }));
+  const p = await c.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto(APP); await p.click('#login'); await p.waitForSelector('#toMsg');
+  await p.waitForSelector('.lt-ov', { timeout: 5000 }).catch(() => issues.push('手紙のお知らせが出ない'));
+  const titles = await p.$$eval('.lt-ov .letter b', (x) => x.map((e) => e.textContent)); console.log('とどいた手紙:', titles.join(' ／ '));
+  const want = ['2組のみなさんへ', '2組5番さん', '全員へ'];
+  if (JSON.stringify(titles.slice().sort()) !== JSON.stringify(want.slice().sort())) issues.push('見える手紙がちがう: ' + titles.join(','));
+  console.log('バッジ:', await p.textContent('#toMsg .badge'));
+  if (!(await p.$('.lt-ov a[href="https://example.com/info"]'))) issues.push('URLがリンクにならない');
+  await p.screenshot({ path: OUT + '/手紙_とどいた.png' });
+  await p.click('#ltClose'); if (await p.$('#toMsg .badge')) issues.push('読んだあともバッジが残る');
+  await p.click('#toMsg'); await p.waitForSelector('.letters'); await p.waitForTimeout(800);
+  console.log('一覧:', (await p.$$eval('.letters .letter b', (x) => x.map((e) => e.textContent))).join(' ／ '), '／', await p.textContent('.lhead .cnt'));
+  if (await p.$('textarea, input[type=text]')) issues.push('生徒が書きこめる欄がある');
+  await p.screenshot({ path: OUT + '/手紙_一覧.png' });
+  await p.goto(APP); await p.waitForSelector('#toMsg'); await p.waitForTimeout(800);
+  if (await p.$('.lt-ov')) issues.push('読んだ手紙で、またお知らせが出る');
+  // 新しい手紙を足す → 一覧を開くと読みこみ直す
+  await ev(`SpreadsheetApp.getActiveSpreadsheet().getSheetByName('お知らせ').appendRow([new Date(Date.now()-60000),'全員','追加の手紙','あとから足した','はい'])`);
+  await p.click('#toMsg'); await p.waitForTimeout(1500);
+  const after = await p.$$eval('.letters .letter b', (x) => x.map((e) => e.textContent)); console.log('足したあと:', after.join(' ／ '));
+  if (!after.includes('追加の手紙')) issues.push('一覧で新しい手紙を読みこまない');
+  const q = await (await b.newContext({ ...require('playwright').devices['iPad (gen 7)'], serviceWorkers: 'block' })).newPage();
+  await q.context().route('**/app/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: cfg }));
+  await q.goto(APP); await q.click('#login'); await q.waitForSelector('.lt-ov'); await q.screenshot({ path: OUT + '/手紙_縦.png' });
+  if (await q.evaluate(() => document.documentElement.scrollWidth > innerWidth)) issues.push('縦画面で横にはみ出す');
+  console.log('ISSUES:', issues.length ? issues.join(' | ') : 'なし'); console.log('ERRORS:', errs.length ? errs.join(' | ') : 'なし'); await b.close();
+})();

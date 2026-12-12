@@ -72,8 +72,10 @@ function doPost(e) {
       case 'init':
         return json_(withProgress_(who, function (p) {
           const bonus = loginBonus_(p, who);
-          return { ok: true, email: who, name: displayName_(who), course: p.course || '', serverTime: serverTime, today: today_(), words: loadWords_(), progress: publicProgress_(p), config: publicConfig_(), loginBonus: bonus };
+          return { ok: true, email: who, name: displayName_(who), course: p.course || '', serverTime: serverTime, today: today_(), words: loadWords_(), progress: publicProgress_(p), config: publicConfig_(), loginBonus: bonus, notices: noticesFor_(who) };
         }, true));
+      case 'notices': // 先生からの手紙（読むだけ。生徒からは送れない）
+        return json_({ ok: true, notices: noticesFor_(who) });
       case 'startLesson':
         return json_(withProgress_(who, function (p) { return startLesson_(p, who, Number(d.n)); }, true));
       case 'events':
@@ -843,6 +845,55 @@ function rosterInfo_(email) {
   }
   return { name: '', cls: '', no: '' };
 }
+// ---------- 先生からの手紙（お知らせ） ----------
+// 「お知らせ」シート：A 日付（この日時から出す。空欄ならすぐ）、B 宛先、C タイトル、D 本文、E 出す（「いいえ」で隠す）
+// 宛先：空欄か「全員」→ 全員。ほかは カンマで区切って組み合わせる：クラス（例：A組・1-3）、クラス-番号（例：a-5）、メールアドレス、コース名（例：アドバンスド）
+// 生徒は読むだけ（返信はできない）
+function makeNoticeSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss.getSheetByName('お知らせ')) { Logger.log('「お知らせ」シートは もうあります'); return; }
+  const sh = ss.insertSheet('お知らせ');
+  sh.getRange(1, 1, 1, 5).setValues([['日付（この日時から出す）', '宛先（空欄＝全員）', 'タイトル', '本文', '出す（はい／いいえ）']]).setFontWeight('bold');
+  sh.appendRow([new Date(), '全員', '冬休みの 冒険、はじまり！', '毎日 少しずつ 進めよう。\nアプリで 覚えた 単語は、ノートにも 書いて 練習しよう。', 'はい']);
+  sh.setFrozenRows(1); sh.setColumnWidth(1, 150); sh.setColumnWidth(2, 140); sh.setColumnWidth(3, 220); sh.setColumnWidth(4, 480);
+  sh.getRange('D:D').setWrap(true);
+  Logger.log('「お知らせ」シートを作りました。2行目は見本です（いらなければ消すか、E列を「いいえ」に）');
+}
+function noticesFor_(who) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('お知らせ');
+  if (!sh || sh.getLastRow() < 2) return [];
+  const e = String(who || '').toLowerCase(), info = rosterInfo_(e), cls = normClass_(info.cls), cn = rosterClassNo_(e);
+  const course = String(courseOf_(e) || '').trim();
+  const now = new Date();
+  const hit = function (to) {
+    const t = String(to || '').normalize('NFKC').trim();
+    if (!t || t === '全員') return true;
+    return t.split(/[,、\n]+/).some(function (x) {
+      x = x.trim(); const lx = x.toLowerCase();
+      if (!x) return false;
+      if (lx === e) return true;
+      if (lx.charAt(0) === '@' && e.slice(-lx.length) === lx) return true;
+      if (course && x === course) return true;
+      if (cls && normClass_(x) === cls) return true;
+      const m = lx.match(/^([^@-]+)-0*(\d+)$/);
+      if (m && cn && normClass_(m[1]) + '-' + Number(m[2]) === cn) return true;
+      return false;
+    });
+  };
+  const out = [];
+  sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(function (r) {
+    const title = String(r[2] || '').trim(), body = String(r[3] || '').trim();
+    if (!title && !body) return;
+    if (/^(いいえ|no|false|×|0)$/i.test(String(r[4]).trim()) || r[4] === false) return;
+    const d = r[0] instanceof Date ? r[0] : (r[0] ? new Date(r[0]) : null);
+    if (d && !isNaN(d) && d > now) return; // 予約：その日時になってから出す
+    if (!hit(r[1])) return;
+    const at = d && !isNaN(d) ? d.getTime() : 0;
+    out.push({ id: String(hash_(title + '|' + body + '|' + at)), at: at, title: title, body: body });
+  });
+  return out.sort(function (a, b) { return b.at - a.at; }).slice(0, 30);
+}
+
 // 「進捗（クラス順）」シートを作る（1回だけ手動で実行）。名簿の全員を、クラスごとに出席番号順で並べ、「進捗」シートの数字を式で引いてくる
 // 式なので、生徒が進めると自動で更新される。まだ始めていない生徒は 0 で出る。「進捗」シートそのものは並べかえない（アプリが書きこむ場所のため）
 function makeClassView() {

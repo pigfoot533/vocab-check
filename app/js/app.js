@@ -63,6 +63,7 @@ const App = (() => {
       try { localStorage.setItem('app-config', JSON.stringify(j.config)); } catch { /* なし */ }
       Voice.configure(j.config);
       S.list = j.words; S.words = {}; j.words.forEach((w) => { S.words[w.word] = w; });
+      S.notices = j.notices || [];
       API.flush();
       showHome();
       const lb = j.loginBonus;
@@ -268,6 +269,7 @@ const App = (() => {
             <button class="tile" id="toMap"><span class="ic">🗺️</span><span class="t">冒険マップ</span></button>
             <button class="tile" id="toBook"><span class="ic">📖</span><span class="t">取り戻した単語</span></button>
             <button class="tile" id="toGacha"><span class="ic">🎰</span><span class="t">ガチャ</span></button>
+            <button class="tile" id="toMsg"><span class="ic">📮</span><span class="t">先生からの手紙</span>${unreadN() ? `<span class="badge">${unreadN()}</span>` : ''}</button>
             <button class="tile" id="toSet"><span class="ic">⚙️</span><span class="t">設定</span></button>
           </div>
           <div id="aiPrep"></div>
@@ -278,6 +280,8 @@ const App = (() => {
         </div>
       </div>`;
     $('#gear').onclick = showSettings; $('#toSet').onclick = showSettings; $('#toMap').onclick = showMap; $('#toGacha').onclick = showGacha; $('#toBook').onclick = () => showWordbook();
+    $('#toMsg').onclick = () => showLetters();
+    if (unreadN() && !S.letterPopped) { S.letterPopped = true; letterPopup(); }
     const go = $('#go'); if (go) go.onclick = () => openLesson(m.cur);
     const tp = $('#toPop'); if (tp) tp.onclick = () => (pop.remedial ? remedialIntro(pop.remedial.words) : showPop(false));
     const tf = $('#toFinal'); if (tf) tf.onclick = showFinal;
@@ -736,6 +740,38 @@ const App = (() => {
   function fullJa(ex, w) { return ex.full || String(ex.ja || '').replace('（　　）', `（${S.words[w] ? S.words[w].meaning : ''}）`); }
 
   // ---------- 取り戻した単語（終わったレッスンの単語・意味・例文・和訳の一覧。レッスンが終わるごとに増える） ----------
+  // ---------- 先生からの手紙（読むだけ。生徒からは送れない） ----------
+  const READ_KEY = 'notice-read';
+  const readIds = () => { try { return JSON.parse(localStorage.getItem(READ_KEY) || '[]') || []; } catch { return []; } };
+  const markRead = (ids) => { try { localStorage.setItem(READ_KEY, JSON.stringify([...new Set(readIds().concat(ids))].slice(-200))); } catch { /* なし */ } };
+  const unreadN = () => { const r = readIds(); return (S.notices || []).filter((n) => !r.includes(n.id)).length; };
+  // 本文：改行はそのまま、URL はリンクに
+  const letterBody = (t) => esc(t).replace(/https?:\/\/[^\s<>"']+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`).replace(/\n/g, '<br>');
+  const letterDate = (at) => { if (!at) return ''; const d = new Date(at); return `${d.getMonth() + 1}月${d.getDate()}日`; };
+  const letterHtml = (n, isNew) => `<article class="letter${isNew ? ' new' : ''}"><div class="lt-h">${isNew ? '<span class="lt-new">NEW</span>' : ''}<b>${esc(n.title || '先生より')}</b><span class="lt-d">${letterDate(n.at)}</span></div><div class="lt-b">${letterBody(n.body)}</div></article>`;
+  function letterPopup() {
+    const r = readIds(), list = (S.notices || []).filter((n) => !r.includes(n.id));
+    if (!list.length) return;
+    const ov = document.createElement('div'); ov.className = 'lt-ov';
+    ov.innerHTML = `<div class="lt-box parch"><h2>📮 先生から 手紙が とどいた！</h2><div class="lt-list">${list.slice(0, 5).map((n) => letterHtml(n, true)).join('')}</div>${list.length > 5 ? `<p class="small">ほか ${list.length - 5}通は「先生からの手紙」で 読めます。</p>` : ''}<div class="center-t"><button class="gbtn" id="ltClose">読んだ！</button></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('#ltClose').onclick = () => { markRead(list.slice(0, 5).map((n) => n.id)); ov.remove(); const b = $('#toMsg .badge'); if (b) { const k = unreadN(); if (k) b.textContent = k; else b.remove(); } };
+  }
+  async function showLetters() {
+    stopAll(); setScene('night');
+    const draw = () => {
+      const r = readIds(), list = S.notices || [];
+      main().innerHTML = `
+        <div class="lhead"><button class="back" id="home">← 村へ</button><span class="ttl">先生からの手紙</span><span class="cnt">${list.length}通</span></div>
+        <section class="letters">${list.length ? list.map((n) => letterHtml(n, !r.includes(n.id))).join('') : '<p class="parch center-t">まだ 手紙は ありません。</p>'}</section>
+        <p class="small center-t muted">この手紙には 返信できません。こまったときは、学校で 先生に 相談しよう。</p>`;
+      $('#home').onclick = showHome;
+      markRead(list.map((n) => n.id));
+    };
+    draw();
+    try { const j = await API.call('notices', {}, { tries: 1 }); if (j.ok) { const was = JSON.stringify(S.notices); S.notices = j.notices || []; if (JSON.stringify(S.notices) !== was && $('.letters')) draw(); } } catch { /* 電波がないときは、前に読みこんだ分だけ */ }
+  }
+
   function showWordbook(open) {
     stopAll(); setScene('night');
     const done = Object.values(S.progress.lessons || {}).filter((L) => L.done && L.words && L.words.length).sort((a, b) => b.n - a.n);
