@@ -843,6 +843,23 @@ function rosterInfo_(email) {
   }
   return { name: '', cls: '', no: '' };
 }
+// 「進捗（クラス順）」シートを作る（1回だけ手動で実行）。名簿の全員を、クラスごとに出席番号順で並べ、「進捗」シートの数字を式で引いてくる
+// 式なので、生徒が進めると自動で更新される。まだ始めていない生徒は 0 で出る。「進捗」シートそのものは並べかえない（アプリが書きこむ場所のため）
+function makeClassView() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName('進捗（クラス順）') || ss.insertSheet('進捗（クラス順）');
+  sh.clear();
+  sh.getRange(1, 1, 1, 7).setValues([['クラス', '番号', '名前', 'コース', '完了レッスン数', '学習時間(分)', '最後に使った時刻']]).setFontWeight('bold');
+  sh.getRange(2, 1).setFormula(classViewFormula_());
+  sh.setFrozenRows(1);
+  sh.getRange('G:G').setNumberFormat('m/d hh:mm');
+  Logger.log('「進捗（クラス順）」シートを作りました');
+}
+function classViewFormula_() {
+  const em = 'TRIM(\'名簿\'!A2:A)';
+  const look = function (col, def) { return 'IFNA(VLOOKUP(' + em + ',\'進捗\'!A:E,' + col + ',FALSE),' + def + ')'; };
+  return '=ARRAYFORMULA(IFERROR(SORT(FILTER({\'名簿\'!C2:C,\'名簿\'!D2:D,\'名簿\'!B2:B,\'名簿\'!E2:E,' + look(4, 0) + ',' + look(5, 0) + ',' + look(3, '""') + '},' + em + '<>""),1,TRUE,2,TRUE),"名簿に生徒がいません"))';
+}
 // 「進捗」シートの全員に、名簿のクラス・番号・名前を入れる（すでにある行の分。1回だけ手動で実行。名簿を直したときも実行してよい）
 // これからは、生徒が使うたびに自動で入る
 function fillProgressNames() {
