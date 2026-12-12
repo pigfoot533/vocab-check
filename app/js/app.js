@@ -681,7 +681,8 @@ const App = (() => {
         if (answered) return; answered = true; clearInterval(timer);
         const ok = b.dataset.c === q.w;
         API.record({ type: 'quiz', lesson: L.n, word: q.w, correct: ok, hint: hintUsed, ms: Date.now() - t0, try: q.tries + 1 });
-        main().querySelectorAll('.choice').forEach((x) => { x.disabled = true; if (x.dataset.c === q.w) x.classList.add('right'); });
+        main().querySelectorAll('.choice').forEach((x) => { x.disabled = true; if (x.dataset.c === q.w) x.classList.add('right'); const m = S.words[x.dataset.c] ? S.words[x.dataset.c].meaning : ''; if (m) x.insertAdjacentHTML('beforeend', `<small class="cm">${esc(m)}</small>`); }); // 答えたら、全部の選択肢に意味を出す
+        main().querySelector('.runes').classList.add('answered');
         // 解答のときは、穴のない和訳（全訳）を出す。全訳がない単語は、（　　）に意味を入れて出す
         const ja = esc(fullJa(q.ex, q.w));
         if (ok) {

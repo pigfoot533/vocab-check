@@ -50,7 +50,10 @@ const log = (...a) => console.log(...a); const issues = [];
     const ans = cands.find((w) => by[w].ex.some((e) => sen.includes(e.en.replace(new RegExp('\\b' + e.blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'), '').replace(/\s+/g, ' ').trim().split(' ').slice(-2).join(' ')))) || cands[0];
     await q.click(`.choice[data-c="${ans}"]`); await q.waitForSelector('#nextBtn, #ok', { timeout: 8000 });
     { const fbJa = (await q.$$eval('#fb .small', (xs) => xs.map((x) => x.textContent)))[0] || ''; // 解答の和訳は、穴のない全訳
-      if (n < 2) log('解答の和訳:', fbJa); if (fbJa.includes('（　　）') || !by[ans].ex.some((e) => e.full === fbJa)) issues.push('解答の和訳が全訳でない: ' + fbJa); }
+      if (n < 2) log('解答の和訳:', fbJa);
+      const cm = await q.$$eval('.choice', (bs) => bs.map((x) => x.dataset.c + '＝' + ((x.querySelector('.cm') || {}).textContent || '')));
+      if (n < 2) log('選択肢の意味:', cm.join(' ／ ')); if (cm.some((x) => x.endsWith('＝')) || cm.some((x) => by[x.split('＝')[0]].meaning !== x.split('＝')[1])) issues.push('選択肢の意味が出ていない: ' + cm.join(','));
+      if (n === 0) await q.screenshot({ path: path.join(__dirname, 'shots', 'ステップ1_選択肢の意味.png') }); if (fbJa.includes('（　　）') || !by[ans].ex.some((e) => e.full === fbJa)) issues.push('解答の和訳が全訳でない: ' + fbJa); }
     if (await q.$('#nextBtn')) await q.click('#nextBtn'); else { await q.waitForSelector('#ok:not([disabled])', { timeout: 8000 }); await q.click('#ok'); }
   }
   await q.click('#nx'); await q.waitForSelector('#nx', { state: 'detached' });

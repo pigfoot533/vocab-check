@@ -175,11 +175,9 @@ function startLesson_(p, who, n) {
   }
   const all = loadWords_();
   const words = all.filter(function (w) { return !w.lesson; }).map(function (w) { return w.word; });
-  // O列（レッスン）に番号のある単語は、そのレッスンに足す（ほかのレッスンの分け方は変わらない）
-  const pinned = all.filter(function (w) { return w.lesson === n; }).map(function (w) { return w.word; });
   // 単語の順番：「リスト順」なら全員が単語シートの順番どおり、「ランダム」なら生徒ごとにばらばら
   const order = cfg.order === 'ランダム' ? seededShuffle_(words, hash_(who + '|order')) : words;
-  const fresh = lessonSlice_(order, total, n).concat(pinned);
+  const fresh = lessonWords_(all, order, total, n, cfg.pinKeep);
   const review = pickReview_(p, n, fresh, cfg);
   const lesson = { n: n, words: fresh, review: review, startedAt: Date.now(), startedDay: day, done: false, steps: {} };
   p.lessons[n] = lesson;
@@ -193,6 +191,22 @@ function lessonSlice_(order, total, n) {
   const base = Math.floor(order.length / total), extra = order.length % total;
   const startOf = function (k) { return (k - 1) * base + Math.max(0, k - 1 - (total - extra)); };
   return order.slice(startOf(n), startOf(n + 1));
+}
+
+// レッスン n の新しい単語
+// O列（レッスン）に番号のある単語は、そのレッスンに足す。そのレッスンの元の単語は、前から「単語を足したレッスンに残す元の単語の数」だけ残し、
+// 残りは次のレッスンから1語ずつ回す（例：レッスン8に24語を足し、元の27語のうち6語を残す → 21語をレッスン9〜29に1語ずつ）
+function lessonWords_(all, order, total, n, keep) {
+  const pinOf = function (k) { return all.filter(function (w) { return w.lesson === k; }).map(function (w) { return w.word; }); };
+  const pins = pinOf(n);
+  let own = lessonSlice_(order, total, n);
+  if (pins.length) own = own.slice(0, keep);
+  const moved = [];
+  for (let k = 1; k < n; k++) {
+    if (!pinOf(k).length) continue;
+    lessonSlice_(order, total, k).slice(keep).forEach(function (w, i) { if (Math.min(total, k + 1 + i) === n) moved.push(w); });
+  }
+  return own.concat(moved, pins);
 }
 
 // 前のレッスンの単語から、苦手なものほど選ばれやすくして復習の単語を選ぶ
@@ -640,6 +654,7 @@ function config_() {
     popN: num('抜き打ちテストの問題数', 15),
     popPass: num('抜き打ちテストの合格点', 10),
     popMaxGap: Math.max(1, num('抜き打ちテストの最大間隔（日）', 5)),
+    pinKeep: Math.max(0, num('単語を足したレッスンに残す元の単語の数', 6)),
     finalN: num('最終試験の問題数', 30),
     finalPass: num('最終試験の合格点', 22),
     finalWaitMin: num('最終試験の再挑戦まで（分）', 10),
@@ -880,6 +895,7 @@ function setup() {
     ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレス、@ドメイン、または「クラス-番号」（例：a-5。名簿のC列・D列で照らし合わせる）をカンマで区切る'],
     ['抜き打ちテストの問題数', 15, ''],
     ['抜き打ちテストの合格点', 10, ''],
+    ['単語を足したレッスンに残す元の単語の数', 6, '単語シートのO列でレッスンに単語を足したとき、そのレッスンの元の単語のうち、前から何語を残すか。残りは次のレッスンから1語ずつ回す'],
     ['抜き打ちテストの最大間隔（日）', 5, '前回の抜き打ちテストから、この日数たったら必ず出す（それまでは、レッスンを始めるときにときどき出る）'],
     ['最終試験の問題数', 30, ''],
     ['最終試験の合格点', 22, ''],
