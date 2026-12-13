@@ -54,5 +54,8 @@ const dump = async () => JSON.parse((await (await fetch(API + '/dump')).json())[
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
   await p.click('#ans'); await p.waitForSelector('#nextBtn'); const fb = await p.textContent('#res');
   log('画面をはなれたあとの答え:', fb.replace(/\s+/g, ' ').trim()); if (/はなれた/.test(fb)) issues.push('画面をはなれて不正解になった');
+  { const R = ((await (await fetch('http://localhost:8791/dump')).json())['要確認'] || []).slice(1); // ふつうに使って「要確認」が出ないか（テストは速いので、かかった時間だけは除く）
+    R.forEach((x) => log('要確認:', x[5], '｜', String(x[6]).replace(/\n/g, ' / ').slice(0, 140)));
+    const bad = R.filter((x) => String(x[6]).split('\n').some((l) => !/秒で/.test(l))); if (bad.length) issues.push('ふつうに使って要確認が出た: ' + bad.map((x) => x[5]).join(',')); }
   log('ISSUES:', issues.length ? issues.join(' | ') : 'なし'); log('ERRORS:', errs.length ? errs.join(' | ') : 'なし'); await b.close();
 })();

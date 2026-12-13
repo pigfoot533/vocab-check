@@ -101,7 +101,7 @@ function doPost(e) {
       case 'finalSubmit':
         return json_(withProgress_(who, function (p) { return finalSubmit_(p, who, d.id, d.results || []); }, true));
       case 'reset':
-        if (!config_().allowSkip && !config_().tryAnytime) return json_({ ok: false, error: 'いまは リセットできません' });
+        if (!config_().allowSkip && !config_().tryAnytime) { suspect_(who, 'リセットの操作', '本番では出ない「進み具合のリセット」が送られてきた'); return json_({ ok: false, error: 'いまは リセットできません' }); }
         return json_(withProgress_(who, function (p) {
           Object.keys(p).forEach(function (k) { delete p[k]; });
           Object.assign(p, newProgress_());
@@ -109,6 +109,7 @@ function doPost(e) {
           return { ok: true, progress: publicProgress_(p) };
         }, true));
       default:
+        suspect_(who, '不明な操作', 'アプリにない操作「' + String(body.action).slice(0, 40) + '」が送られてきた');
         return json_({ ok: false, error: '不明な操作です' });
     }
   } catch (err) {
@@ -160,7 +161,7 @@ function lessonCount_(cfg) {
 function startLesson_(p, who, n) {
   const cfg = config_();
   const total = lessonCount_(cfg);
-  if (!(n >= 1 && n <= total)) return { ok: false, error: 'そのレッスンはありません' };
+  if (!(n >= 1 && n <= total)) { suspect_(who, 'ないレッスン', 'ないレッスン（' + String(n).slice(0, 20) + '）を始めようとした'); return { ok: false, error: 'そのレッスンはありません' }; }
   // 抜き打ちテスト：やり残し・補習中・今回出す場合は、レッスンの前にテストへ
   const pop = popState_(p);
   if (pop.pending || pop.remedial) return { ok: false, code: 'pop', error: '抜き打ちテストが 待っている！', progress: publicProgress_(p) };
@@ -168,7 +169,7 @@ function startLesson_(p, who, n) {
   const L = p.lessons[n];
   if (L) return { ok: true, lesson: L, progress: publicProgress_(p), resumed: true };
   for (let i = 1; i < n; i++) {
-    if (!p.lessons[i] || !p.lessons[i].done) return { ok: false, error: 'まだ前のレッスンが終わっていません' };
+    if (!p.lessons[i] || !p.lessons[i].done) { suspect_(who, 'レッスンの飛ばし', 'レッスン' + i + 'が終わっていないのに、レッスン' + n + 'を始めようとした（ふつうの画面からはできない操作）'); return { ok: false, error: 'まだ前のレッスンが終わっていません' }; }
   }
   const day = today_();
   const used = (p.days[day] || 0);
@@ -181,7 +182,7 @@ function startLesson_(p, who, n) {
   const order = cfg.order === 'ランダム' ? seededShuffle_(words, hash_(who + '|order')) : words;
   const fresh = lessonWords_(all, order, total, n, cfg.pinKeep);
   const review = pickReview_(p, n, fresh, cfg);
-  const lesson = { n: n, words: fresh, review: review, startedAt: Date.now(), startedDay: day, done: false, steps: {} };
+  const lesson = { n: n, words: fresh, review: review, startedAt: Date.now(), startedDay: day, done: false, steps: {}, watch: 1 }; // watch：完了のときに記録を確かめる（見張りを入れる前に始めたレッスンは確かめない）
   p.lessons[n] = lesson;
   p.days[day] = used + 1;
   logRows_(who, [{ type: 'startLesson', lesson: n, detail: { words: fresh.length, review: review } }]);
@@ -240,9 +241,16 @@ function weakness_(s) {
 
 // アプリから届いた学習の記録をまとめて反映する
 function applyEvents_(p, who, events) {
-  const rows = [];
+  const rows = [], odd = [];
+  if (events.length > 500) odd.push('1回に ' + events.length + '件の記録（ふつうは200件まで）');
+  const allowSkip = config_().allowSkip;
   events.slice(0, 500).forEach(function (ev) {
+    if (!ev || typeof ev !== 'object') { odd.push('形のおかしい記録'); return; }
     const w = ev.word;
+    if (EVENT_TYPES.indexOf(ev.type) < 0) odd.push('アプリにない種類の記録「' + String(ev.type).slice(0, 30) + '」');
+    if (ev.type === 'skip' && !allowSkip) odd.push('本番では出ない「スキップ」の記録（レッスン' + ev.lesson + '）');
+    if (Number(ev.lesson) > 0 && !p.lessons[ev.lesson] && ev.type !== 'time') odd.push('始めていないレッスン' + String(ev.lesson).slice(0, 10) + 'の記録');
+    noteEvidence_(p, ev);
     const s = w ? (p.stats[w] = p.stats[w] || {}) : null;
     switch (ev.type) {
       case 'quiz': if (s) { s.seen = (s.seen || 0) + 1; if (!ev.correct) s.qWrong = (s.qWrong || 0) + 1; if (ev.hint) s.hint = (s.hint || 0) + 1; } break;
@@ -258,6 +266,7 @@ function applyEvents_(p, who, events) {
     rows.push(ev);
   });
   logRows_(who, rows);
+  if (odd.length) suspect_(who, 'おかしな記録', odd.filter(function (x, i) { return odd.indexOf(x) === i; }).slice(0, 10).join('\n'));
   return { ok: true, progress: publicProgress_(p) };
 }
 
@@ -265,11 +274,12 @@ function finishLesson_(p, who, n, summary) {
   const L = p.lessons[n];
   if (!L) return { ok: false, error: 'そのレッスンは始まっていません' };
   if (summary && summary.skipped) {
-    if (!config_().allowSkip) return { ok: false, error: 'いまは レッスンを スキップできません' };
+    if (!config_().allowSkip) { suspect_(who, 'レッスンのスキップ', 'レッスン' + n + 'を「スキップした」として終わらせようとした（本番では出ない操作）'); return { ok: false, error: 'いまは レッスンを スキップできません' }; }
     // 試作品用：スキップしたレッスンは、今日の上限に数えない
     if (!L.done && L.startedDay === today_() && p.days[L.startedDay] > 0) p.days[L.startedDay]--;
     L.skipped = true;
   }
+  if (!L.done && !L.skipped && L.watch) checkLesson_(p, who, n, L);
   let gold = 0;
   if (!L.done) { L.done = true; L.doneAt = Date.now(); L.doneDay = today_(); if (!L.skipped) gold = addGold_(p, who, config_().goldClear, 'clear', { lesson: n }); }
   L.summary = summary;
@@ -413,7 +423,7 @@ function popBegin_(p, who, id, want) {
   if (!q.pending.begun) {
     q.pending.begun = Date.now();
     const used = {};
-    ['weaken', 'sword'].forEach(function (k) { if (want[k] && g.items[k] > 0) { g.items[k]--; used[k] = true; } });
+    ['weaken', 'sword'].forEach(function (k) { if (want[k] && g.items[k] > 0) { g.items[k]--; used[k] = true; } else if (want[k]) suspect_(who, '持っていないアイテム', '持っていない「' + ITEMS[k] + '」を使おうとした'); });
     q.pending.items = used;
     if (used.weaken) q.pending.pass = Math.max(1, q.pending.pass - 2); // 弱体化の魔法：合格点 -2（15問なら 10→8）
     if (used.weaken || used.sword) logRows_(who, [{ type: 'itemUse', detail: { items: Object.keys(used), round: q.pending.round } }]);
@@ -425,7 +435,7 @@ function popEscape_(p, who, id) {
   const q = popState_(p), g = goldState_(p);
   if (!q.pending || q.pending.id !== id) return { ok: false, error: 'にげる相手が いない', progress: publicProgress_(p) };
   if (q.pending.begun) return { ok: false, error: 'たたかいの 途中では にげられない！', progress: publicProgress_(p) };
-  if (!(g.items.wings > 0)) return { ok: false, error: '隼の翼を 持っていない', progress: publicProgress_(p) };
+  if (!(g.items.wings > 0)) { suspect_(who, '持っていないアイテム', '持っていない「隼の翼」でにげようとした'); return { ok: false, error: '隼の翼を 持っていない', progress: publicProgress_(p) }; }
   g.items.wings--;
   q.history.push({ day: today_(), at: Date.now(), escaped: true, round: q.pending.round });
   q.lastDay = today_();
@@ -436,6 +446,7 @@ function popEscape_(p, who, id) {
 function popSubmit_(p, who, id, results) {
   const q = popState_(p);
   if (!q.pending || q.pending.id !== id) return { ok: false, error: 'このテストは もう終わっています', progress: publicProgress_(p) };
+  results = checkResults_(who, '抜き打ちテスト', q.pending, results);
   const raw = results.filter(function (r) { return r.ok; }).length;
   const items = q.pending.items || {};
   const right = items.sword ? Math.min(results.length, raw * 2) : raw; // 覇者の剣：1問正解が2問分
@@ -494,6 +505,7 @@ function finalStart_(p, who) {
 function finalSubmit_(p, who, id, results) {
   const f = finalState_(p), cfg = config_();
   if (!f.pending || f.pending.id !== id) return { ok: false, error: 'この試験は もう終わっています', progress: publicProgress_(p) };
+  results = checkResults_(who, '最終試験', f.pending, results);
   const right = results.filter(function (r) { return r.ok; }).length;
   const wrong = results.filter(function (r) { return !r.ok; }).map(function (r) { return r.word; });
   const pass = right >= f.pending.pass;
@@ -657,6 +669,7 @@ function config_() {
     popPass: num('抜き打ちテストの合格点', 10),
     popMaxGap: Math.max(1, num('抜き打ちテストの最大間隔（日）', 5)),
     pinKeep: Math.max(0, num('単語を足したレッスンに残す元の単語の数', 6)),
+    alertTo: String(m['要確認の通知先'] || '').trim(),
     finalN: num('最終試験の問題数', 30),
     finalPass: num('最終試験の合格点', 22),
     finalWaitMin: num('最終試験の再挑戦まで（分）', 10),
@@ -845,6 +858,86 @@ function rosterInfo_(email) {
   }
   return { name: '', cls: '', no: '' };
 }
+// ---------- 想定外の動きの見張り ----------
+// アプリの画面からはできない操作・ありえない速さ・記録の足りないレッスン完了などを見つけたら、「要確認」シートに書き、先生にメールで知らせる
+// あくまで「疑い」。電波が切れて記録の一部が届かなかったときなどにも出ることがあるので、本人に話を聞いて確かめる
+const EVENT_TYPES = ['quiz', 'pron', 'pronTry', 'write', 'test', 'popAns', 'finalAns', 'step', 'time', 'skip', 'hwMiss', 'hwRewrite', 'hwSample'];
+// レッスン中の記録から、どの単語を どのステップで やったかを覚える（レッスン完了のときに確かめる）
+function noteEvidence_(p, ev) {
+  const L = p.lessons[ev.lesson];
+  if (!L || L.done || ev.replay || !ev.word) return;
+  const k = ev.type === 'quiz' ? (ev.correct ? 'quiz' : '') : (['pron', 'write', 'test'].indexOf(ev.type) >= 0 ? ev.type : '');
+  if (!k) return;
+  const e = (L.ev = L.ev || {}); const a = (e[k] = e[k] || []);
+  if (a.indexOf(ev.word) < 0 && a.length < 200) a.push(String(ev.word).slice(0, 60));
+}
+function checkLesson_(p, who, n, L) {
+  const words = L.words || [], need = Math.ceil(words.length * 0.8), e = L.ev || {}, why = [];
+  const has = function (k) { return (e[k] || []).filter(function (w) { return words.indexOf(w) >= 0; }).length; };
+  [['quiz', '呪文の書（穴うめ）で正解'], ['pron', '詠唱（発音）'], ['write', '刻印（書く練習）'], ['test', '試練（書きのテスト）']].forEach(function (x) {
+    const c = has(x[0]); if (c < need) why.push(x[1] + 'の記録が ' + c + '/' + words.length + '語分しかない');
+  });
+  const steps = [1, 2, 3, 4].filter(function (k) { return !(L.steps || {})[k]; });
+  if (steps.length) why.push('ステップ' + steps.join('・') + 'を終えた記録がない');
+  const sec = Math.round((Date.now() - (L.startedAt || Date.now())) / 1000), minSec = words.length * 8;
+  if (sec < minSec) why.push('始めてから ' + sec + '秒で完了（' + words.length + '語なら ふつうは10分以上）');
+  if (why.length) { L.flag = why; suspect_(who, 'レッスン' + n + 'の完了', why.join('\n')); }
+}
+// テストの結果：出題した単語だけを、1回ずつ数える（ほかの単語・2回目は数えない。足りない単語は不正解）
+function checkResults_(who, name, pending, results) {
+  const words = pending.words || [], seen = {}, why = [];
+  results = Array.isArray(results) ? results : [];
+  const out = [];
+  results.forEach(function (r) {
+    const w = r && String(r.word);
+    if (words.indexOf(w) < 0) { why.push('出題していない単語「' + String(w).slice(0, 30) + '」の答え'); return; }
+    if (seen[w]) { why.push('同じ単語「' + w + '」の答えが2回'); return; }
+    seen[w] = 1; out.push({ word: w, ok: r.ok === true });
+  });
+  words.forEach(function (w) { if (!seen[w]) out.push({ word: w, ok: false }); });
+  if (results.length !== words.length) why.push(words.length + '問なのに、答えが ' + results.length + '問分');
+  if (!pending.begun) why.push('テストを始めた記録がないのに、結果だけが届いた');
+  else { const sec = Math.round((Date.now() - pending.begun) / 1000); if (sec < words.length * 3) why.push(words.length + '問を ' + sec + '秒で終えた（1問3秒未満）'); }
+  const uniq = why.filter(function (x, i) { return why.indexOf(x) === i; });
+  if (uniq.length) suspect_(who, name + 'の結果', uniq.slice(0, 10).join('\n'));
+  return out;
+}
+function suspect_(who, kind, detail) {
+  try {
+    const info = rosterInfo_(who);
+    if (!info.name) return; // 名簿にない人（先生など）は見張らない
+    const now = new Date();
+    const sh = sheet_('要確認', ['時刻', 'クラス', '番号', '名前', 'メール', '種類', 'くわしく', '確認ずみ']);
+    const sl = LockService.getScriptLock(); sl.waitLock(20000);
+    try { sh.appendRow([now, info.cls, info.no, info.name, who, kind, detail, '']); } finally { sl.releaseLock(); }
+    logRows_(who, [{ type: 'suspect', detail: { kind: kind, detail: detail } }]);
+    alertMail_(who, info, kind, detail, now);
+  } catch (e) { /* 見張りの失敗で、生徒の操作は止めない */ }
+}
+function alertMail_(who, info, kind, detail, now) {
+  const to = config_().alertTo || Session.getEffectiveUser().getEmail();
+  if (!to || /^(なし|no|off)$/i.test(to)) return;
+  const cache = CacheService.getScriptCache(), key = 'alert:' + who + ':' + kind, day = 'alertN:' + today_();
+  if (cache.get(key)) return; // 同じ生徒・同じ種類は 6時間に1回まで
+  const sent = Number(cache.get(day) || 0);
+  if (sent >= 40) return; // 1日40通まで（あとは「要確認」シートだけ）
+  cache.put(key, '1', 21600); cache.put(day, String(sent + 1), 21600);
+  const who2 = (info.cls ? info.cls + ' ' : '') + (info.no !== '' ? info.no + '番 ' : '') + info.name;
+  MailApp.sendEmail(to, '【単語の冒険】要確認：' + who2 + '（' + kind + '）',
+    '単語の冒険で、ふだんの使い方では起こらない動きがありました。\n\n' +
+    '生徒：' + who2 + '（' + who + '）\n時刻：' + Utilities.formatDate(now, TZ, 'M/d HH:mm') + '\n種類：' + kind + '\n\n' + detail + '\n\n' +
+    '※ 電波が切れて記録の一部が届かなかったときなどにも出ることがあります。本人に話を聞いて確かめてください。\n' +
+    '※ スプレッドシートの「要確認」シートに一覧があります。「学習ログ」シートをこのメールアドレスで絞りこむと、前後の動きが見られます。\n' +
+    '※ 同じ生徒・同じ種類のメールは6時間に1通までです（シートにはすべて書きます）。');
+}
+// メールを送れるようにする（Code.gs を貼り替えたら、デプロイの前に1回だけ実行して、許可する）
+function testAlert() {
+  const to = config_().alertTo || Session.getEffectiveUser().getEmail();
+  MailApp.sendEmail(to, '【単語の冒険】要確認メールのテスト', '想定外の動きがあったときは、このアドレスに知らせます。');
+  sheet_('要確認', ['時刻', 'クラス', '番号', '名前', 'メール', '種類', 'くわしく', '確認ずみ']);
+  Logger.log(to + ' にテストのメールを送りました');
+}
+
 // ---------- 先生からの手紙（お知らせ） ----------
 // 「お知らせ」シート：A 日付（この日時から出す。空欄ならすぐ）、B 宛先、C タイトル、D 本文、E 出す（「いいえ」で隠す）
 // 宛先：空欄か「全員」→ 全員。ほかは カンマで区切って組み合わせる：クラス（例：A組・1-3）、クラス-番号（例：a-5）、メールアドレス、コース名（例：アドバンスド）
@@ -963,6 +1056,7 @@ function setup() {
     ['いつでも使える人', me, '期間外でも使える人（先生など）。メールアドレス、@ドメイン、または「クラス-番号」（例：a-5。名簿のC列・D列で照らし合わせる）をカンマで区切る'],
     ['抜き打ちテストの問題数', 15, ''],
     ['抜き打ちテストの合格点', 10, ''],
+    ['要確認の通知先', '', '想定外の動きがあったときに知らせるメールアドレス（カンマで複数）。空欄ならこのスプレッドシートの持ち主。「なし」でメールを送らない（「要確認」シートには書く）'],
     ['単語を足したレッスンに残す元の単語の数', 6, '単語シートのO列でレッスンに単語を足したとき、そのレッスンの元の単語のうち、前から何語を残すか。残りは次のレッスンから1語ずつ回す'],
     ['抜き打ちテストの最大間隔（日）', 5, '前回の抜き打ちテストから、この日数たったら必ず出す（それまでは、レッスンを始めるときにときどき出る）'],
     ['最終試験の問題数', 30, ''],

@@ -65,6 +65,9 @@ const log = (...a) => console.log(...a); const issues = [];
   log('書く練習の回数:', reps, '／1回目のお手本:', (await q.$('.word.model')) ? 'あり' : 'なし');
   if (reps !== 2) issues.push('書く練習が2回でない');
   await q.screenshot({ path: OUT + '/書く練習.png' });
+  { const R = ((await (await fetch('http://localhost:8791/dump')).json())['要確認'] || []).slice(1); // ふつうに使って「要確認」が出ないか（テストは速いので、かかった時間だけは除く）
+    R.forEach((x) => log('要確認:', x[5], '｜', String(x[6]).replace(/\n/g, ' / ').slice(0, 140)));
+    const bad = R.filter((x) => String(x[6]).split('\n').some((l) => !/秒で/.test(l))); if (bad.length) issues.push('ふつうに使って要確認が出た: ' + bad.map((x) => x[5]).join(',')); }
   log('ISSUES:', issues.length ? issues.join(' | ') : 'なし'); log('ERRORS:', errs.length ? errs.join(' | ') : 'なし');
   await b.close();
 })();

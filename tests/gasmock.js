@@ -21,6 +21,8 @@ const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ss }, LockService: {
     newBlob: (x) => ({ getBytes: () => b2arr(toBuf(x)), getDataAsString: () => toBuf(x).toString('utf8') }),
     formatDate: (d, tz, f) => { const j = new Date(d.getTime() + 9 * 3600000).toISOString(); return f === 'yyyy-MM-dd' ? j.slice(0, 10) : j.slice(0, 19).replace('T', ' '); } },
   ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ s, setMimeType() { return this; } }) }, Logger: { log: () => {} }, console, Date, JSON, Math };
+ctx.MAILS = []; ctx.MailApp = { sendEmail: (to, subject, body) => ctx.MAILS.push({ to, subject, body }) };
+if (!ctx.Session) ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8') + ';this.doPost=doPost;this.setup=setup;this.setupProduction=setupProduction;this.makeToken_=makeToken_;this.periodOpen_=periodOpen_;', ctx);
 if (process.env.PROD) ctx.setupProduction(); else ctx.setup();
