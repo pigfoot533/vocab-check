@@ -208,10 +208,20 @@ const App = (() => {
     const todayLeft = Math.max(0, P.dailyLimit - P.todayCount);
     const curStatus = cur ? lessonStatus(cur) : null;
     const canStart = !!cur && (curStatus === 'doing' || todayLeft > 0);
-    // このペースで進んだときに終わる日（1日の上限でやった場合）
-    const finishDays = Math.ceil(Math.max(0, left - Math.min(left, todayLeft)) / P.dailyLimit);
-    const finishDate = fmtJa(fmtDay(new Date(new Date(S.today + 'T00:00:00+09:00').getTime() + finishDays * 86400000))); // 日本時間で計算
-    return { P, total, done, cur, left, daysLeft, needPerDay, todayLeft, curStatus, canStart, finishDate, behind: needPerDay > P.dailyLimit };
+    // このペースで進んだときに終わる日：これまでの実際のペース（終えたレッスン数 ÷ 始めた日から今日までの日数）で計算する
+    // （前は「毎日 上限いっぱい進めた場合」で計算していたため、ほとんど進めていなくても すぐ終わる日が出ていた）
+    const DAY = 86400000, t0 = new Date(S.today + 'T00:00:00+09:00').getTime();
+    const firstDay = Object.values(P.lessons).map((L) => L.startedDay).filter(Boolean).sort()[0];
+    const activeDays = firstDay ? Math.max(1, Math.round((t0 - new Date(firstDay + 'T00:00:00+09:00').getTime()) / DAY) + 1) : 0;
+    const known = done > 0 && activeDays > 0;
+    const pace = known ? Math.min(P.dailyLimit, done / activeDays) : 1; // まだ1つも終えていないときは「1日1レッスン」で見積もる
+    // 今日まだ進めていなければ、今日も1日に数える
+    const finishDays = left ? Math.max(0, Math.ceil(left / pace) - (P.todayCount === 0 ? 1 : 0)) : 0;
+    const finishAt = t0 + finishDays * DAY;
+    const finishDate = fmtJa(fmtDay(new Date(finishAt))); // 日本時間で計算
+    const impossible = needPerDay > P.dailyLimit; // 毎日 上限まで進めても 間に合わない
+    const late = !impossible && left > 0 && finishAt > deadline.getTime(); // いまのペースだと 間に合わない
+    return { P, total, done, cur, left, daysLeft, needPerDay, todayLeft, curStatus, canStart, finishDate, paceKnown: known, impossible, late, behind: impossible || late };
   }
 
   // ---------- 村（メニュー） ----------
@@ -237,7 +247,8 @@ const App = (() => {
       const lastDone = Object.values(P.lessons).filter((L) => L.done).sort((a, b) => b.n - a.n)[0];
       talk = lastDone && lastDone.summary && lastDone.summary.test ? `前回の 書きの試練は ${esc(lastDone.summary.test)} じゃったな。今日も その調子じゃ！` : '今日も 一歩ずつ 進むのじゃ！';
     }
-    if (m.behind && m.cur) talk = `このままでは 締切に 間に合わんぞ！ 今日から 毎日 ${P.dailyLimit}つ 進めるのじゃ。`;
+    if (m.impossible && m.cur) talk = `このままでは 締切に 間に合わんぞ！ 今日から 毎日 ${P.dailyLimit}つ 進めるのじゃ。`;
+    else if (m.late && m.cur) talk = `いまの ペースだと 締切に 間に合わんぞ！ 1日 ${Math.ceil(m.needPerDay)}レッスンずつ 進めるのじゃ。`;
     const pop = P.pop || {}, F = P.final || {};
     const popWaiting = !!(pop.pending || pop.remedial);
     if (popWaiting) talk = pop.remedial ? '修行の書が 待っておるぞ。修行を 終えて、ドラゴンを 撃退するのじゃ！' : 'ドラゴンが 村の外で 待ちかまえておる！ 撃退するまで 先へは 進めんぞ。';
@@ -251,7 +262,7 @@ const App = (() => {
         <div class="res"><span class="pill">🔥 ${streak()}日</span><span class="pill">🗡️ ${learnedWords()}語</span><span class="pill">⏱ ${Math.round((P.studySec || 0) / 60)}分</span><span class="pill gold-pill">💰 ${gold().coins}G</span></div>
         <button class="gear" id="gear" aria-label="設定">⚙️</button>
       </div>
-      <div class="doom${m.behind ? ' warn' : ''}">⏳ 魔王の封印がとけるまで あと <b>${m.daysLeft}</b> 日 ｜ ${m.left ? (m.behind ? '<b>ペースが足りない！</b>' : `このペースなら <b>${m.finishDate}</b> にクリア！`) : '<b>全レッスン攻略！</b>'}</div>
+      <div class="doom${m.behind ? ' warn' : ''}">⏳ 魔王の封印がとけるまで あと <b>${m.daysLeft}</b> 日 ｜ ${!m.left ? '<b>全レッスン攻略！</b>' : m.impossible ? '<b>ペースが足りない！</b>' : m.late ? `このペースだと <b>${m.finishDate}</b>（締切に 間に合わない！ 1日 ${Math.ceil(m.needPerDay)}レッスン 進めよう）` : m.paceKnown ? `このペースなら <b>${m.finishDate}</b> にクリア！` : `1日 1レッスンなら <b>${m.finishDate}</b> にクリア！`}</div>
       <div class="two">
         <section class="parch quest">
           <h2>📜 本日のクエスト</h2>
