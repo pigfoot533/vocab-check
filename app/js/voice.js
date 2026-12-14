@@ -144,39 +144,49 @@ const Voice = (() => {
   // そろい方の点：同じ音・近い音は1点。近くない母音どうしは0.5点（日本語なまりの母音の違いで落としすぎないため）
   const nearScore = (a, b) => (a === b || NEAR.some((g) => g.includes(a) && g.includes(b)) ? 1 : (VOWEL.has(a) && VOWEL.has(b) ? 0.5 : 0));
   // AIが聞き取った音の並び（heard）と、正しい音の並び（target）が、どれだけ同じ順番でそろっているか（0〜1）
-  function matchRate(target, heard) {
+  // swap：r と l、b と v もそろったとみなす（意味の変わる取りちがえは ② で別に見るとき）
+  const SWAPOK = (a, b) => (a === 'R' && b === 'L') || (a === 'L' && b === 'R') || (a === 'B' && b === 'V') || (a === 'V' && b === 'B');
+  function matchRate(target, heard, swap) {
     if (!target.length) return 1;
     if (!heard || !heard.length) return 0;
     const m = target.length, n = heard.length, dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) { const sc = nearScore(target[i - 1], heard[j - 1]); dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1], sc ? dp[i - 1][j - 1] + sc : 0); }
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) { const sc = swap && SWAPOK(target[i - 1], heard[j - 1]) ? 1 : nearScore(target[i - 1], heard[j - 1]); dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1], sc ? dp[i - 1][j - 1] + sc : 0); }
     return dp[m][n] / m;
   }
 
   // 判定結果 res から合否を決める（画面に依存しない計算だけの部分）
   // mode：'strict'（発音ステップ）、'loose'（書く練習：単語として聞き取れれば合格。音の組・余分な母音は見ない）
-  function decide(res, mode) {
+  // mp：その単語の「r・l・b・v を入れかえると別の単語になる位置」（dict/minpairs.json。なければ全部の位置を厳しく見る）
+  function decide(res, mode, mp) {
     if (!res || res.silent || res.tooShort) return { pass: false, reason: 'silent' };
     const ph = res.phones || [];
     const n = ph.length;
-    const reasons = [];
+    const reasons = [], soft = [];
     // ① 単語として聞き取れるか
     const badN = ph.filter((p) => p.gop < RULE.bad).length;
     const allow = n <= 1 ? 0 : Math.max(1, Math.floor(n * RULE.badRatio[mode === 'loose' ? 'loose' : 'strict']));
-    const rate = res.heard ? matchRate(ph.map((p) => p.ph), res.heard) : 1;
+    // 意味の変わる位置の表がこの単語に合っているか（合っていれば、r・l・b・v の取りちがえは ② だけで見る）
+    const known = !!(mp && Array.isArray(mp.m) && mp.p === ph.map((p) => p.ph).join(' '));
+    const swap = known || mode === 'loose';
+    const rate = res.heard ? matchRate(ph.map((p) => p.ph), res.heard, swap) : 1;
     const tc = ph.map((p) => p.ph).filter((x) => !VOWEL.has(x)), hc = (res.heard || []).filter((x) => !VOWEL.has(x));
-    const cons = res.heard && tc.length ? matchRate(tc, hc) : 1;
+    const cons = res.heard && tc.length ? matchRate(tc, hc, swap) : 1;
     const low = !!res.lowSignal && (RULE.lowSignalFails || badN > 0) && rate < Math.min(1, RULE.matchMin + 0.2); // 聞き取れた音が少なく、そろってもいないとき
     if (badN > allow || low || rate < RULE.matchMin || cons < RULE.consMin) reasons.push({ type: 'word' });
     if (mode !== 'loose') {
       // ② r と l、b と v
+      // 入れかえると別の単語になる位置（right/light、vote/boat など）だけ不合格。
+      // 別の単語にならない位置（reveal の r・v・l など）は意味が通じるので、助言だけにする
       ph.forEach((p, i) => {
         const other = RULE.pairs[p.ph];
-        if (other && p.heard === other && p.gop < RULE.pairLimit) reasons.push({ type: 'pair', i, ph: p.ph, heard: other });
+        if (!(other && p.heard === other && p.gop < RULE.pairLimit)) return;
+        const r = { type: 'pair', i, ph: p.ph, heard: other };
+        if (known && mp.m.indexOf(i) < 0) soft.push(r); else reasons.push(r);
       });
       // ③ 余分な母音
       if (RULE.insertFails) (res.insertions || []).forEach((x) => reasons.push({ type: 'insert', after: x.after, vowel: x.vowel }));
     }
-    return { pass: reasons.length === 0, reasons, badN, allow, rate: Math.round(rate * 100) / 100, cons: Math.round(cons * 100) / 100, low, heard: (res.heard || []).join(' ') };
+    return { pass: reasons.length === 0, reasons, soft, badN, allow, rate: Math.round(rate * 100) / 100, cons: Math.round(cons * 100) / 100, low, heard: (res.heard || []).join(' ') };
   }
 
   // 不合格の理由を、生徒向けの短い言葉にする
@@ -263,6 +273,8 @@ const Voice = (() => {
       if (r.type === 'word') F.push({ code: 'WORD', level: 'block', kind: 'intelligibility', msg: '単語として 聞き取れなかったよ。お手本を よく聞いて、もう一度。' });
       if (r.type === 'pair') F.push({ code: r.ph === 'R' || r.ph === 'L' ? 'RL' : 'BV', level: 'block', kind: 'phonemic', at: r.i, ph: r.ph, heard: r.heard, msg: advice({ pass: false, reasons: [r] }, jw) });
     });
+    // r と l、b と v の取りちがえでも、意味が変わらない位置は助言だけ
+    (d.soft || []).forEach((r) => F.push({ code: r.ph === 'R' || r.ph === 'L' ? 'RL' : 'BV', level: 'advise', kind: 'phonemic', at: r.i, ph: r.ph, heard: r.heard, msg: advice({ pass: false, reasons: [r] }, jw) }));
     // 余分な母音（助言だけ）
     (res.insertions || []).forEach((x) => F.push({ code: 'EPENTHESIS', level: 'advise', kind: 'prosodic', at: x.after, ph: ph[x.after],
       msg: `「${ipa(ph[x.after])}」の あとに よけいな「${KANA[x.vowel] || 'ウ'}」が 入ったかも。子音で ピタッと 止めよう。` }));
@@ -308,10 +320,19 @@ const Voice = (() => {
     if (!jw) return { pass: true, unknown: true, html: '<p class="small muted">この単語は発音を判定できませんでした（判定なしで進みます）。</p>' };
     const pcm = focusLoudest(await Rec.toPCM16k(blob)).pcm; // いちばん大きな音（生徒の声）だけで判定
     const res = await PronJudge.judge(pcm, jw, onProgress);
-    const d = decide(res, mode);
+    const d = decide(res, mode, await minPair(word));
     const a = assess(res, jw, d);
     const detail = (res.silent || res.tooShort) ? '' : `<details class="pj-detail"><summary>くわしい判定を見る（参考）</summary>${PronJudge.render(res, jw)}</details>`;
     return { pass: d.pass, silent: d.reason === 'silent', res, decision: d, assessment: a, advice: advice(d, jw), html: feedbackHtml(a, word) + detail };
+  }
+
+  // 意味が変わる r・l・b・v の位置の表（tools/make-minpairs.js で作る）
+  let mpTable = null;
+  async function minPair(word) {
+    if (!mpTable) mpTable = fetch('./dict/minpairs.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+    const t = await mpTable;
+    if (!t || !Object.keys(t).length) { mpTable = null; return null; }
+    return t[word] || t[String(word).toLowerCase()] || null;
   }
 
   async function modelReady() { try { return await PronJudge.isCached(); } catch { return false; } }

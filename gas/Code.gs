@@ -356,7 +356,8 @@ function displayName_(email) {
 }
 
 // ---------- 抜き打ちテスト ----------
-// 決まり：レッスンを始めるときにランダムで出る。1日に1回まで。前回から「抜き打ちテストの最大間隔（日）」（ふつう5日）たったら必ず出す
+// 決まり：レッスンを始めるときにランダムで出る。前回から「抜き打ちテストの最短間隔（日）」（ふつう3日。生徒には知らせない）たつまでは出さない。
+// 「抜き打ちテストの最大間隔（日）」（ふつう5日）たったら必ず出す
 // 不合格なら、まちがえた単語でレッスンの4ステップ（補習）→ もう一度テスト。合格するまで次のレッスンに進めない
 function popState_(p) { return (p.pop = p.pop || { history: [], lastDay: '', pending: null, remedial: null, round: 0 }); }
 function publicPop_(p) {
@@ -375,8 +376,9 @@ function popDue_(p) {
   if (!done.length || q.lastDay === day) return false;
   const firstDone = done.map(function (k) { return p.lessons[k].doneDay; }).filter(String).sort()[0] || day;
   const since = daysBetween_(q.lastDay || firstDone, day);
-  if (since >= config_().popMaxGap) return true; // 最大間隔（ふつう5日）たったら必ず
-  if (since <= 0) return false;
+  const c = config_();
+  if (since >= c.popMaxGap) return true; // 最大間隔（ふつう5日）たったら必ず
+  if (since < Math.min(c.popMinGap, c.popMaxGap)) return false; // 最短間隔（ふつう3日）たつまでは出さない
   return Math.random() < 0.35;           // それまではときどき
 }
 function weightedPick_(p, pool, n) {
@@ -668,6 +670,7 @@ function config_() {
     popN: num('抜き打ちテストの問題数', 15),
     popPass: num('抜き打ちテストの合格点', 10),
     popMaxGap: Math.max(1, num('抜き打ちテストの最大間隔（日）', 5)),
+    popMinGap: Math.max(1, num('抜き打ちテストの最短間隔（日）', 3)), // 生徒側には送らない
     pinKeep: Math.max(0, num('単語を足したレッスンに残す元の単語の数', 6)),
     alertTo: String(m['要確認の通知先'] || '').trim(),
     finalN: num('最終試験の問題数', 30),
@@ -1059,6 +1062,7 @@ function setup() {
     ['要確認の通知先', '', '想定外の動きがあったときに知らせるメールアドレス（カンマで複数）。空欄ならこのスプレッドシートの持ち主。「なし」でメールを送らない（「要確認」シートには書く）'],
     ['単語を足したレッスンに残す元の単語の数', 6, '単語シートのO列でレッスンに単語を足したとき、そのレッスンの元の単語のうち、前から何語を残すか。残りは次のレッスンから1語ずつ回す'],
     ['抜き打ちテストの最大間隔（日）', 5, '前回の抜き打ちテストから、この日数たったら必ず出す（それまでは、レッスンを始めるときにときどき出る）'],
+    ['抜き打ちテストの最短間隔（日）', 3, '前回の抜き打ちテストから、この日数たつまでは出さない（生徒には知らせていない決まり）'],
     ['最終試験の問題数', 30, ''],
     ['最終試験の合格点', 22, ''],
     ['最終試験の再挑戦まで（分）', 10, ''],

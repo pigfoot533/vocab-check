@@ -736,7 +736,7 @@ const App = (() => {
   // 発音の判定結果を、原因を調べるための短い記録にする（学習ログの「内容」に入る）
   function diag(r) {
     const d = r.decision || {};
-    return { why: (d.reasons || []).map((x) => (x.type === 'pair' ? x.ph + '→' + x.heard : x.type)).join(',') || (r.silent ? 'silent' : ''),
+    return { why: (d.reasons || []).map((x) => (x.type === 'pair' ? x.ph + '→' + x.heard : x.type)).join(',') || (r.silent ? 'silent' : ''), soft: (d.soft || []).map((x) => x.ph + '→' + x.heard).join(','),
       rate: d.rate, cons: d.cons, bad: d.badN, allow: d.allow, low: d.low, heard: d.heard, sec: r.res && r.res.seconds,
       score: r.assessment && r.assessment.score, codes: r.assessment && r.assessment.findings.map((f) => f.code).join(',') };
   }
@@ -1226,7 +1226,7 @@ const App = (() => {
       words: T.list,
       top: (i, n) => lessonHeader(L, 4, i, n),
       lead: (i, n) => (T.round === 1 ? `試練 ${i + 1} / ${n} ｜ 意味に合う ことばを 石版に きざめ（最初の文字は きざんである）` : `再試練（${T.round}回目）：全問 正解で 突破！`),
-      footer: (r) => `▶ ここまで ${r.filter((x) => x.ok).length} / ${r.length} 正解。合格は 8割以上じゃ。<br><span class="small">${awayNote()}</span>`,
+      footer: (r) => `▶ ここまで ${r.filter((x) => x.ok).length} / ${r.length} 正解。合格は 7割以上じゃ。<br><span class="small">${awayNote()}</span>`,
       saved: T.res,
       save: (r) => { T.res = r.map((x) => ({ w: x.w, word: x.word, ok: x.ok })); saveState(st); },
       reveal: 'answer',
@@ -1236,7 +1236,7 @@ const App = (() => {
     const grade = (results) => {
       const right = results.filter((r) => r.ok).length, n = results.length;
       const wrong = results.filter((r) => !r.ok).map((r) => r.w);
-      const pass = T.round === 1 ? right / n >= 0.8 : wrong.length === 0;
+      const pass = T.round === 1 ? right / n >= 0.7 : wrong.length === 0;
       API.flush();
       if (pass) { st.testScore = T.round === 1 ? `${right}/${n}` : (st.testScore || `${right}/${n}`); st.testRounds = T.round; delete st.test; saveState(st); return next(); }
       delete T.res; T.round++; T.list = shuffle(wrong.length ? wrong : T.list); T.unlockAt = Date.now() + 5 * 60000; T.last = `${right}/${n}`;
@@ -1258,7 +1258,7 @@ const App = (() => {
       <div class="two">
         <section class="parch" style="text-align:center">
           <p style="font-size:48px;margin:0">📖</p><h2 style="font-family:var(--title)">おしい！ ${esc(T.last || '')}</h2>
-          <p>合格は 8割以上。まちがえた ことばだけで、<b>5分後</b>に 再試練じゃ（全問 正解で 突破）。</p>
+          <p>合格は 7割以上。まちがえた ことばだけで、<b>5分後</b>に 再試練じゃ（全問 正解で 突破）。</p>
           <p class="countdown" id="cd"></p>
           <button class="gbtn" id="rt" disabled>⚔️ 再試練を はじめる</button>
         </section>
