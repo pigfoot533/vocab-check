@@ -1,0 +1,30 @@
+// ステップ1のヒントの巻物（2段階）：解きはじめて10秒で ①穴あきの和訳、①をひらいて10秒で ②穴のない和訳
+const { chromium } = require('playwright'); const path = require('path'); const fs = require('fs');
+const API = 'http://localhost:8791', APP = 'http://localhost:8792/app/index.html', OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true });
+const cfg = `window.APP_CONFIG={GAS_LOGIN_URL:'${API}/login',GAS_API_URL:'${API}/api',DEADLINE:'2027-01-14'};`;
+(async () => {
+  const issues = [];
+  const b = await chromium.launch(); const c = await b.newContext({ viewport: { width: 1180, height: 820 }, serviceWorkers: 'block' });
+  await c.route('**/app/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: cfg }));
+  await c.route('**/app/js/voice.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, '../app/js/voice.js'), 'utf8').replace('async function modelReady() {', 'async function modelReady() { return true;') }));
+  const p = await c.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto(APP); await p.click('#login'); await p.waitForSelector('#go'); await p.click('#go');
+  await p.waitForSelector('.sentence', { timeout: 15000 });
+  const t0 = Date.now();
+  console.log('はじめ:', (await p.textContent('#hintBtn')).trim(), (await p.$('#hintBtn[disabled]')) ? '（まだ押せない）' : '');
+  await p.waitForSelector('#hintBtn:not([disabled])', { timeout: 15000 }); const s1 = (Date.now() - t0) / 1000;
+  console.log(`① 押せるまで ${s1.toFixed(1)}秒:`, (await p.textContent('#hintBtn')).trim());
+  if (s1 < 9 || s1 > 12) issues.push('①が10秒で押せるようにならない');
+  await p.click('#hintBtn'); const t1 = Date.now();
+  const h1 = (await p.textContent('#hint .ja')).trim(); console.log('① ひらいた:', h1);
+  if (!h1.includes('（　　）')) issues.push('①が穴あきの和訳でない');
+  console.log('② はじめ:', (await p.textContent('#hintBtn')).trim());
+  await p.waitForSelector('#hintBtn:not([disabled])', { timeout: 15000 }); const s2 = (Date.now() - t1) / 1000;
+  console.log(`② 押せるまで ${s2.toFixed(1)}秒:`, (await p.textContent('#hintBtn')).trim());
+  if (s2 < 9 || s2 > 12) issues.push('②が10秒で押せるようにならない');
+  await p.click('#hintBtn');
+  const hs = await p.$$eval('#hint .ja', (x) => x.map((e) => e.textContent.trim())); console.log('② ひらいた:', hs.join(' ／ '));
+  if (hs.length !== 2 || hs[1].includes('（　　）')) issues.push('②が穴のない和訳でない');
+  await p.screenshot({ path: OUT + '/ヒント2段階.png' });
+  console.log('ISSUES:', issues.length ? issues.join(' | ') : 'なし'); console.log('ERRORS:', errs.length ? errs.join(' | ') : 'なし'); await b.close();
+})();

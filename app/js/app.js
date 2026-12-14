@@ -663,7 +663,7 @@ const App = (() => {
       const choices = shuffle(Inflect.choices(q, Inflect.pickOthers(q, words, info, 3), info));
       const rightText = choices.find((c) => c.w === q.w).text;
       const shown = rightText.toLowerCase() === q.w.toLowerCase() ? esc(q.w) : `${esc(rightText)}（${esc(q.w)}）`;
-      const t0 = Date.now(); let hintUsed = false, answered = false;
+      const t0 = Date.now(); let hintUsed = 0, answered = false; // hintUsed：0＝なし、1＝穴あきの和訳、2＝穴のない和訳
       main().innerHTML = lessonHeader(L, 1, doneN, total) + `
         <div class="quiz">
           <div class="arena">
@@ -676,22 +676,32 @@ const App = (() => {
             <section class="parch scroll">
               <p class="lead">空らんに入る ことばを えらべ！</p>
               <p class="sentence">${blankHtml(q.ex)}</p>
-              <div id="hint"><button class="hintbtn" id="hintBtn" disabled><span class="hring" id="hr"></span>💡 ヒントの巻物まで あと <span id="hs">15</span> 秒</button></div>
+              <div id="hint"><button class="hintbtn" id="hintBtn" disabled><span class="hring" id="hr"></span>💡 ヒントの巻物まで あと <span id="hs">10</span> 秒</button></div>
             </section>
             <div class="runes">${choices.map((c) => `<button class="choice" data-c="${esc(c.w)}">${esc(c.text)}</button>`).join('')}</div>
           </div>
         </div>
         <div class="rpg" id="fb">▶ 正しい ことばを えらんで、${esc(reg.mon)}に こうげきだ！<span class="tri">▼</span></div>`;
       bindHeader();
-      let left = 15;
-      const ring = () => { const hr = $('#hr'); if (hr) hr.style.background = `conic-gradient(var(--gold2) 0 ${(15 - left) / 15 * 100}%, rgba(0,0,0,.15) 0)`; };
-      ring();
-      const timer = setInterval(() => {
-        left--; const hs = $('#hs'); if (hs) hs.textContent = left; ring();
-        if (left <= 0) { clearInterval(timer); const hb = $('#hintBtn'); if (hb) { hb.disabled = false; hb.innerHTML = '📜 ヒントの巻物を ひらく（和訳）'; } }
-      }, 1000);
+      // ヒントの巻物は2段階：解きはじめて10秒で ①穴あきの和訳、①を ひらいて10秒で ②穴のない和訳（全訳）
+      const HINT_SEC = 10;
+      let left = HINT_SEC, timer = null;
+      const ring = () => { const hr = $('#hr'); if (hr) hr.style.background = `conic-gradient(var(--gold2) 0 ${(HINT_SEC - left) / HINT_SEC * 100}%, rgba(0,0,0,.15) 0)`; };
+      const countdown = (label) => {
+        left = HINT_SEC; ring();
+        timer = setInterval(() => {
+          left--; const hs = $('#hs'); if (hs) hs.textContent = left; ring();
+          if (left <= 0) { clearInterval(timer); const hb = $('#hintBtn'); if (hb) { hb.disabled = false; hb.innerHTML = label; } }
+        }, 1000);
+      };
+      countdown('📜 ヒントの巻物を ひらく（和訳）');
       cleanups.push(() => clearInterval(timer));
-      $('#hintBtn').onclick = () => { hintUsed = true; $('#hint').innerHTML = `<p class="ja">💡 ${esc(q.ex.ja)}</p>`; };
+      $('#hintBtn').onclick = () => {
+        hintUsed = 1;
+        $('#hint').innerHTML = `<p class="ja">💡 ${esc(q.ex.ja)}</p><button class="hintbtn" id="hintBtn" disabled><span class="hring" id="hr"></span>💡 2つめの巻物まで あと <span id="hs">${HINT_SEC}</span> 秒</button>`;
+        countdown('📜 2つめの巻物を ひらく（穴のない和訳）');
+        $('#hintBtn').onclick = () => { hintUsed = 2; $('#hint').innerHTML = `<p class="ja">💡 ${esc(q.ex.ja)}</p><p class="ja">📜 ${esc(fullJa(q.ex, q.w))}</p>`; };
+      };
       main().querySelectorAll('.choice').forEach((b) => b.onclick = async () => {
         if (answered) return; answered = true; clearInterval(timer);
         const ok = b.dataset.c === q.w;
