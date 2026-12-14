@@ -20,15 +20,15 @@ const cfg = `window.APP_CONFIG={GAS_LOGIN_URL:'${API}/login',GAS_API_URL:'${API}
   const p = await c.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(APP); await p.click('#login'); await p.waitForSelector('#toMsg');
   await p.waitForSelector('.lt-ov', { timeout: 5000 }).catch(() => issues.push('手紙のお知らせが出ない'));
-  const titles = await p.$$eval('.lt-ov .letter b', (x) => x.map((e) => e.textContent)); console.log('とどいた手紙:', titles.join(' ／ '));
+  const titles = await p.$$eval('.lt-ov .dc-t', (x) => x.map((e) => e.textContent)); console.log('とどいた手紙:', titles.join(' ／ '));
   const want = ['2組のみなさんへ', '2組5番さん', '全員へ'];
   if (JSON.stringify(titles.slice().sort()) !== JSON.stringify(want.slice().sort())) issues.push('見える手紙がちがう: ' + titles.join(','));
   console.log('バッジ:', await p.textContent('#toMsg .badge'));
   if (!(await p.$('.lt-ov a[href="https://example.com/info"]'))) issues.push('URLがリンクにならない');
   await p.screenshot({ path: OUT + '/手紙_とどいた.png' });
   await p.click('#ltClose'); if (await p.$('#toMsg .badge')) issues.push('読んだあともバッジが残る');
-  await p.click('#toMsg'); await p.waitForSelector('.letters'); await p.waitForTimeout(800);
-  console.log('一覧:', (await p.$$eval('.letters .letter b', (x) => x.map((e) => e.textContent))).join(' ／ '), '／', await p.textContent('.lhead .cnt'));
+  await p.click('#toMsg'); await p.waitForSelector('.board'); await p.waitForTimeout(800);
+  console.log('一覧:', (await p.$$eval('.board .dc-t', (x) => x.map((e) => e.textContent))).join(' ／ '), '／', await p.textContent('.lhead .cnt'));
   if (await p.$('textarea, input[type=text]')) issues.push('生徒が書きこめる欄がある');
   await p.screenshot({ path: OUT + '/手紙_一覧.png' });
   await p.goto(APP); await p.waitForSelector('#toMsg'); await p.waitForTimeout(800);
@@ -36,7 +36,7 @@ const cfg = `window.APP_CONFIG={GAS_LOGIN_URL:'${API}/login',GAS_API_URL:'${API}
   // 新しい手紙を足す → 一覧を開くと読みこみ直す
   await ev(`SpreadsheetApp.getActiveSpreadsheet().getSheetByName('お知らせ').appendRow([new Date(Date.now()-60000),'全員','追加の手紙','あとから足した','はい'])`);
   await p.click('#toMsg'); await p.waitForTimeout(1500);
-  const after = await p.$$eval('.letters .letter b', (x) => x.map((e) => e.textContent)); console.log('足したあと:', after.join(' ／ '));
+  const after = await p.$$eval('.board .dc-t', (x) => x.map((e) => e.textContent)); console.log('足したあと:', after.join(' ／ '));
   if (!after.includes('追加の手紙')) issues.push('一覧で新しい手紙を読みこまない');
   const q = await (await b.newContext({ ...require('playwright').devices['iPad (gen 7)'], serviceWorkers: 'block' })).newPage();
   await q.context().route('**/app/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: cfg }));

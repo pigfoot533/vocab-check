@@ -74,7 +74,7 @@ function doPost(e) {
           const bonus = loginBonus_(p, who);
           return { ok: true, email: who, name: displayName_(who), course: p.course || '', serverTime: serverTime, today: today_(), words: loadWords_(), progress: publicProgress_(p), config: publicConfig_(), loginBonus: bonus, notices: noticesFor_(who) };
         }, true));
-      case 'notices': // 先生からの手紙（読むだけ。生徒からは送れない）
+      case 'notices': // ギルドマスターからの通達（お知らせ。読むだけ。生徒からは送れない）
         return json_({ ok: true, notices: noticesFor_(who) });
       case 'startLesson':
         return json_(withProgress_(who, function (p) { return startLesson_(p, who, Number(d.n)); }, true));
@@ -938,7 +938,7 @@ function testAlert() {
   Logger.log(to + ' にテストのメールを送りました');
 }
 
-// ---------- 先生からの手紙（お知らせ） ----------
+// ---------- ギルドマスターからの通達（お知らせ。先生から生徒へ） ----------
 // 「お知らせ」シート：A 日付（この日時から出す。空欄ならすぐ）、B 宛先、C タイトル、D 本文、E 出す（「いいえ」で隠す）
 // 宛先：空欄か「全員」→ 全員。ほかは カンマで区切って組み合わせる：クラス（例：A組・1-3）、クラス-番号（例：a-5）、メールアドレス、コース名（例：アドバンスド）
 // 生徒は読むだけ（返信はできない）
