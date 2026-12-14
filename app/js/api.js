@@ -41,7 +41,17 @@ const API = (() => {
   let queue = [];
   try { queue = JSON.parse(localStorage.getItem(QKEY) || '[]') || []; } catch { queue = []; }
   const saveQ = () => { try { localStorage.setItem(QKEY, JSON.stringify(queue)); } catch { /* なし */ } };
-  function record(ev) { ev.at = Date.now(); queue.push(ev); saveQ(); }
+  // 端末ごとの印と、必ず増える時刻：返事が届かずに送り直したとき、サーバーが同じ記録を2回数えないため
+  let dev = '';
+  try { dev = localStorage.getItem('app-dev') || ''; if (!dev) { dev = Math.random().toString(36).slice(2, 10); localStorage.setItem('app-dev', dev); } } catch { dev = ''; }
+  let lastAt = 0;
+  try { lastAt = Number(localStorage.getItem('app-lastat')) || 0; } catch { lastAt = 0; }
+  function record(ev) {
+    ev.at = lastAt = Math.max(Date.now(), lastAt + 1); // 端末の時計が戻っても、前より小さくしない
+    if (dev) ev.dev = dev;
+    queue.push(ev); saveQ();
+    try { localStorage.setItem('app-lastat', String(lastAt)); } catch { /* なし */ }
+  }
   let flushing = null;
   function flush() {
     if (flushing || !queue.length || !token) return flushing || Promise.resolve();

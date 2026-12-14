@@ -146,12 +146,30 @@ const Voice = (() => {
   // AIが聞き取った音の並び（heard）と、正しい音の並び（target）が、どれだけ同じ順番でそろっているか（0〜1）
   // swap：r と l、b と v もそろったとみなす（意味の変わる取りちがえは ② で別に見るとき）
   const SWAPOK = (a, b) => (a === 'R' && b === 'L') || (a === 'L' && b === 'R') || (a === 'B' && b === 'V') || (a === 'V' && b === 'B');
-  function matchRate(target, heard, swap) {
+  // 助言だけの取りちがえ（s と sh、f と h）も、聞き取れるかの判定ではそろったとみなす（合否に使わない方針に合わせる）
+  const SOFTOK = (a, b) => (a === 'S' && b === 'SH') || (a === 'SH' && b === 'S') || (a === 'F' && b === 'HH') || (a === 'HH' && b === 'F');
+  function rate1(target, heard, swap) {
     if (!target.length) return 1;
     if (!heard || !heard.length) return 0;
     const m = target.length, n = heard.length, dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) { const sc = swap && SWAPOK(target[i - 1], heard[j - 1]) ? 1 : nearScore(target[i - 1], heard[j - 1]); dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1], sc ? dp[i - 1][j - 1] + sc : 0); }
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
+      const a = target[i - 1], b = heard[j - 1];
+      const sc = (swap && SWAPOK(a, b)) || SOFTOK(a, b) ? 1 : nearScore(a, b);
+      dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1], sc ? dp[i - 1][j - 1] + sc : 0);
+    }
     return dp[m][n] / m;
+  }
+  // 聞き取りにくくても許す音を除いた並び：母音の前にない l（暗い L。reveal・resolve の l）と、語末の子音（落ちても助言だけの方針）
+  function core(target) {
+    const t = target.filter((p, i) => !(p === 'L' && i > 0 && !VOWEL.has(target[i + 1])));
+    if (t.length > 2 && !VOWEL.has(t[t.length - 1])) t.pop();
+    return t;
+  }
+  // 全部の音で比べた値と、許す音を除いて比べた値の、よいほう（全部言えたときに損をしない）
+  function matchRate(target, heard, swap) {
+    const full = rate1(target, heard, swap);
+    const c = core(target);
+    return c.length && c.length < target.length ? Math.max(full, rate1(c, heard, swap)) : full;
   }
 
   // 判定結果 res から合否を決める（画面に依存しない計算だけの部分）

@@ -244,8 +244,16 @@ function applyEvents_(p, who, events) {
   const rows = [], odd = [];
   if (events.length > 500) odd.push('1回に ' + events.length + '件の記録（ふつうは200件まで）');
   const allowSkip = config_().allowSkip;
+  // 送り直された記録（返事が届かなかったときにアプリが同じ記録をもう一度送る）は数えない：端末ごとに、受け取った最後の時刻をおぼえる
+  p.evAt = p.evAt || {};
+  const seenAt = {};
   events.slice(0, 500).forEach(function (ev) {
     if (!ev || typeof ev !== 'object') { odd.push('形のおかしい記録'); return; }
+    const dev = typeof ev.dev === 'string' ? ev.dev.slice(0, 12) : '', at = Number(ev.at) || 0;
+    if (dev && at) {
+      if (at <= (p.evAt[dev] || 0)) return; // もう受け取った記録
+      seenAt[dev] = Math.max(seenAt[dev] || 0, at);
+    }
     const w = ev.word;
     if (EVENT_TYPES.indexOf(ev.type) < 0) odd.push('アプリにない種類の記録「' + String(ev.type).slice(0, 30) + '」');
     if (ev.type === 'skip' && !allowSkip) odd.push('本番では出ない「スキップ」の記録（レッスン' + ev.lesson + '）');
@@ -265,6 +273,10 @@ function applyEvents_(p, who, events) {
     }
     rows.push(ev);
   });
+  Object.keys(seenAt).forEach(function (d) { p.evAt[d] = Math.max(p.evAt[d] || 0, seenAt[d]); });
+  // 端末の記録は新しい5台分だけ残す
+  const devs = Object.keys(p.evAt).sort(function (a, b) { return p.evAt[b] - p.evAt[a]; });
+  devs.slice(5).forEach(function (d) { delete p.evAt[d]; });
   logRows_(who, rows);
   if (odd.length) suspect_(who, 'おかしな記録', odd.filter(function (x, i) { return odd.indexOf(x) === i; }).slice(0, 10).join('\n'));
   return { ok: true, progress: publicProgress_(p) };

@@ -8,10 +8,11 @@ const ROOT = path.join(__dirname, '..', 'app');
 const ctx = { window: {}, console, setTimeout, clearTimeout, Promise, fetch: async (u) => ({ ok: true, text: async () => fs.readFileSync(path.join(ROOT, u), 'utf8') }) };
 ctx.window = ctx; vm.createContext(ctx);
 ['js/kit-shim.js', 'js/g2p.js', 'js/pron.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n;this.Pron = typeof Pron !== "undefined" ? Pron : this.Pron; this.G2P = typeof G2P !== "undefined" ? G2P : this.G2P;', ctx));
-// 辞書の全部の発音（強勢の数字なし）
+// 辞書のふつうの単語の発音（強勢の数字なし）
 const ALL = new Map();
 fs.readdirSync(path.join(ROOT, 'dict/pron')).forEach((f) => fs.readFileSync(path.join(ROOT, 'dict/pron', f), 'utf8').split('\n').forEach((line) => {
-  const [w, , prons] = line.split('\t'); if (!w || !prons) return;
+  const [w, syll, prons] = line.split('\t'); if (!w || !prons) return;
+  if (!syll || /['.]/.test(w)) return; // 音節の区切りがない語（人名などの固有名詞）・短縮形は、ふつうの単語として数えない
   prons.split(';').forEach((p) => { const k = p.trim().replace(/\d/g, ''); if (!ALL.has(k)) ALL.set(k, w); });
 }));
 const SWAP = { R: 'L', L: 'R', B: 'V', V: 'B' };
