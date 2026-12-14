@@ -280,7 +280,7 @@ const App = (() => {
             <button class="tile" id="toMap"><span class="ic">🗺️</span><span class="t">冒険マップ</span></button>
             <button class="tile" id="toBook"><span class="ic">📖</span><span class="t">取り戻した単語</span></button>
             <button class="tile" id="toGacha"><span class="ic">🎰</span><span class="t">ガチャ</span></button>
-            <button class="tile guildtile" id="toMsg"><span class="ic">📜</span><span class="t">ギルドマスターからの通達<small>（お知らせ）</small></span>${unreadN() ? `<span class="badge">${unreadN()}</span>` : ''}</button>
+            <button class="tile guildtile" id="toMsg"><span class="ic">📜</span><span class="t">ギルドマスターからの通達</span>${unreadN() ? `<span class="badge">${unreadN()}</span>` : ''}</button>
             <button class="tile" id="toSet"><span class="ic">⚙️</span><span class="t">設定</span></button>
           </div>
           <div id="aiPrep"></div>
@@ -795,7 +795,7 @@ const App = (() => {
       main().innerHTML = `
         <div class="lhead"><button class="back" id="home">← 村へ</button><span class="ttl">ギルドマスターからの通達</span><span class="cnt">${list.length}件</span></div>
         <section class="guild">
-          <div class="guild-sign"><span class="gs-sw">⚔️</span><div><div class="gs-name">冒険者ギルド</div><div class="gs-sub">掲 示 板 ・ お知らせ</div></div><span class="gs-sw">⚔️</span></div>
+          <div class="guild-sign"><span class="gs-sw">⚔️</span><div><div class="gs-name">冒険者ギルド</div><div class="gs-sub">掲 示 板</div></div><span class="gs-sw">⚔️</span></div>
           <div class="board">${list.length ? list.map((n, k) => letterHtml(n, !r.includes(n.id), k)).join('') : '<p class="board-empty">いまは 通達は 出ていない。<br>冒険を つづけよ！</p>'}</div>
           <p class="guild-note">※ 通達に 返信は できません。こまったときは、学校で 先生に 相談しよう。</p>
         </section>`;
