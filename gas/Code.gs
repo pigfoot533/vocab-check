@@ -176,17 +176,22 @@ function startLesson_(p, who, n) {
   if (used >= cfg.dailyLimit) {
     return { ok: false, code: 'limit', error: '今日はもう' + cfg.dailyLimit + 'レッスン始めました。続きは明日！' };
   }
-  const all = loadWords_();
-  const words = all.filter(function (w) { return !w.lesson; }).map(function (w) { return w.word; });
-  // 単語の順番：「リスト順」なら全員が単語シートの順番どおり、「ランダム」なら生徒ごとにばらばら
-  const order = cfg.order === 'ランダム' ? seededShuffle_(words, hash_(who + '|order')) : words;
-  const fresh = lessonWords_(all, order, total, n, cfg.pinKeep);
+  const fresh = freshWords_(who, n, cfg, total);
   const review = pickReview_(p, n, fresh, cfg);
   const lesson = { n: n, words: fresh, review: review, startedAt: Date.now(), startedDay: day, done: false, steps: {}, watch: 1 }; // watch：完了のときに記録を確かめる（見張りを入れる前に始めたレッスンは確かめない）
   p.lessons[n] = lesson;
   p.days[day] = used + 1;
   logRows_(who, [{ type: 'startLesson', lesson: n, detail: { words: fresh.length, review: review } }]);
   return { ok: true, lesson: lesson, progress: publicProgress_(p) };
+}
+
+// その生徒のレッスン n の新しい単語（コースの単語シートから）
+function freshWords_(who, n, cfg, total) {
+  const all = loadWords_();
+  const words = all.filter(function (w) { return !w.lesson; }).map(function (w) { return w.word; });
+  // 単語の順番：「リスト順」なら全員が単語シートの順番どおり、「ランダム」なら生徒ごとにばらばら
+  const order = cfg.order === 'ランダム' ? seededShuffle_(words, hash_(who + '|order')) : words;
+  return lessonWords_(all, order, total, n, cfg.pinKeep);
 }
 
 // 単語をレッスン数で均等に分ける（752語・30レッスンなら、25語のレッスン28個と、26語のレッスン2個。多い分は後ろのレッスンに）
@@ -1014,6 +1019,98 @@ function makeClassView() {
   sh.getRange('G:G').setNumberFormat('m/d hh:mm');
   Logger.log('「進捗（クラス順）」シートを作りました');
 }
+// ---------- 完了扱い（アプリが使えない生徒が、ロイロノートなどで課題を出したとき） ----------
+// 「完了扱い」シートに生徒とレッスンを書いて、メニュー「単語の冒険」→「完了扱いを反映」（またはエディタで applyOfflineDone を実行）
+//  ・A列 メール、または B列 クラス・C列 番号（名簿で探す）。D列 完了扱いにするレッスン（例：1-7、8,9,10、12）
+//  ・アプリでクリアしたのと同じ扱い（次のレッスンに進める・クリアのゴールド）。1日のレッスン上限には数えない
+//  ・F列に結果を書く。何度実行しても、同じレッスンを2回は数えない
+const OFFLINE_HEAD = ['メール', 'クラス', '番号', '完了扱いにするレッスン（例：1-7）', 'メモ', '反映の結果（自動）'];
+function makeOfflineSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('完了扱い');
+  if (!sh) { sh = ss.insertSheet('完了扱い'); sh.appendRow(OFFLINE_HEAD); sh.setFrozenRows(1); }
+  Logger.log('「完了扱い」シートがあります。生徒とレッスンを書いて、applyOfflineDone を実行してください');
+  return sh;
+}
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi().createMenu('単語の冒険')
+      .addItem('完了扱いを反映', 'applyOfflineDone')
+      .addItem('「完了扱い」シートを作る', 'makeOfflineSheet')
+      .addItem('進捗（クラス順）を作り直す', 'makeClassView')
+      .addToUi();
+  } catch (e) { /* メニューを出せないとき（エディタから実行など）は何もしない */ }
+}
+// 「1-7」「8,9,10」「12」「１〜３」→ [1..7] など
+function parseLessons_(spec) {
+  const out = [];
+  String(spec).normalize('NFKC').replace(/[〜~ー－]/g, '-').split(/[,、\s]+/).forEach(function (part) {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) return;
+    const a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+    for (let k = Math.min(a, b); k <= Math.max(a, b) && out.length < 200; k++) if (out.indexOf(k) < 0) out.push(k);
+  });
+  return out.sort(function (x, y) { return x - y; });
+}
+function rosterEmailByClassNo_(cls, no) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('名簿');
+  if (!sh || sh.getLastRow() < 2) return '';
+  const c = normClass_(cls), n = Number(String(no).normalize('NFKC'));
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (normClass_(rows[i][2]) === c && Number(String(rows[i][3]).normalize('NFKC')) === n) return String(rows[i][0]).trim().toLowerCase();
+  }
+  return '';
+}
+function rosterHas_(email) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('名簿');
+  if (!sh || sh.getLastRow() < 2) return false;
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().some(function (r) { return String(r[0]).trim().toLowerCase() === email; });
+}
+function applyOfflineDone() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('完了扱い') || makeOfflineSheet();
+  const last = sh.getLastRow();
+  if (last < 2) { Logger.log('「完了扱い」シートに生徒が書かれていません'); return 0; }
+  const rows = sh.getRange(2, 1, last - 1, 6).getValues();
+  const stamp = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'M/d HH:mm');
+  let changed = 0;
+  rows.forEach(function (r, i) {
+    let msg;
+    try {
+      const email = String(r[0]).trim().toLowerCase() || (r[1] !== '' && r[2] !== '' ? rosterEmailByClassNo_(r[1], r[2]) : '');
+      const list = parseLessons_(r[3]);
+      if (!email) msg = '×生徒が見つかりません（メール、またはクラスと番号を名簿と同じに）';
+      else if (!rosterHas_(email)) msg = '×このメールは名簿にありません';
+      else if (!list.length) msg = '×レッスンの書き方がちがいます（例：1-7）';
+      else msg = withProgress_(email, function (p) { return markOfflineDone_(p, email, list); }, true);
+    } catch (e) { msg = '×' + String(e && e.message || e); }
+    sh.getRange(i + 2, 6).setValue(msg + '（' + stamp + '）');
+    if (/新しく [1-9]/.test(msg)) changed++;
+  });
+  Logger.log('完了扱いを反映しました：' + changed + '人');
+  return changed;
+}
+// レッスンを完了扱いにする（すでに終わっているレッスンは、そのまま）。結果を1行の文で返す
+function markOfflineDone_(p, who, list) {
+  const cfg = config_(), total = lessonCount_(cfg), added = [];
+  list.forEach(function (n) {
+    if (n < 1 || n > total) return;
+    let L = p.lessons[n];
+    if (L && L.done) return;
+    if (!L) L = p.lessons[n] = { n: n, words: freshWords_(who, n, cfg, total), review: [], startedAt: Date.now(), startedDay: today_(), done: false, steps: {} };
+    L.done = true; L.offline = 1; L.doneAt = Date.now(); L.doneDay = today_();
+    addGold_(p, who, cfg.goldClear, 'offline', { lesson: n });
+    added.push(n);
+  });
+  if (added.length) logRows_(who, [{ type: 'offlineDone', detail: { lessons: added } }]);
+  const done = Object.keys(p.lessons).filter(function (k) { return p.lessons[k].done; }).map(Number);
+  let gap = 0; for (let k = 1; k <= Math.max.apply(null, done.concat([0])); k++) if (done.indexOf(k) < 0) { gap = k; break; }
+  const out = list.filter(function (n) { return n > total; });
+  return '○完了 ' + done.length + 'レッスン（新しく ' + added.length + '）' +
+    (out.length ? '／レッスン' + out.join(',') + 'はありません（全' + total + 'レッスン）' : '') +
+    (gap ? '／注意：レッスン' + gap + 'が終わっていないので、アプリではその先に進めません' : '');
+}
+
 function classViewFormula_() {
   const em = 'TRIM(\'名簿\'!A2:A)';
   const look = function (col, def) { return 'IFNA(VLOOKUP(' + em + ',\'進捗\'!A:E,' + col + ',FALSE),' + def + ')'; };
