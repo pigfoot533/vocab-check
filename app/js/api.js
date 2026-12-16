@@ -46,9 +46,12 @@ const API = (() => {
   try { dev = localStorage.getItem('app-dev') || ''; if (!dev) { dev = Math.random().toString(36).slice(2, 10); localStorage.setItem('app-dev', dev); } } catch { dev = ''; }
   let lastAt = 0;
   try { lastAt = Number(localStorage.getItem('app-lastat')) || 0; } catch { lastAt = 0; }
+  let course = null; // いまのコース（「両方」の生徒が切りかえたとき、前のコースの記録を混ぜないため）
+  function setCourse(c) { course = c; }
   function record(ev) {
     ev.at = lastAt = Math.max(Date.now(), lastAt + 1); // 端末の時計が戻っても、前より小さくしない
     if (dev) ev.dev = dev;
+    if (course !== null && ev.c === undefined) ev.c = course;
     queue.push(ev); saveQ();
     try { localStorage.setItem('app-lastat', String(lastAt)); } catch { /* なし */ }
   }
@@ -69,5 +72,5 @@ const API = (() => {
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
   function pending() { return queue.length; }
 
-  return { loggedIn, login, logout, call, record, flush, pending };
+  return { loggedIn, login, logout, call, record, flush, pending, setCourse };
 })();

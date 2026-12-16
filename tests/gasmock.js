@@ -11,7 +11,7 @@ class Range { constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr
 class Sheet { constructor(n) { this.n = n; this.d = []; } appendRow(r) { this.d.push(r.slice()); } getLastRow() { return this.d.length; }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); } setFrozenRows() {} setColumnWidth() {} deleteRows(s, n) { this.d.splice(s - 1, n); } }
 const sheets = {};
-const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new Sheet(n)) };
+const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new Sheet(n)), getSheets: () => Object.values(sheets).map((x) => ({ getName: () => x.n })) };
 const props = {}; const CACHE = new Map(); let BUSY = 0; // /busy?n=3：次の3回、ロックを待ちきれない（混んでいるとき）
 const b2arr = (b) => Array.from(b).map((x) => (x > 127 ? x - 256 : x)), toBuf = (x) => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x.map((v) => v & 255)));
 const ctx = { SpreadsheetApp: { getActiveSpreadsheet: () => ss }, LockService: { getScriptLock: () => ({ waitLock() { if (BUSY > 0) { BUSY--; throw new Error('ロックのタイムアウト: 別のプロセスがロックを長時間保持していました。'); } }, releaseLock() {} }) }, CacheService: { getScriptCache: () => ({ get: (k) => (CACHE.has(k) ? CACHE.get(k) : null), put: (k, v) => CACHE.set(k, String(v)), remove: (k) => CACHE.delete(k) }) },

@@ -57,6 +57,7 @@ const App = (() => {
       const j = await API.call('init');
       if (!j.ok) { if (j.code === 'closed') return showClosed(j.error); if (!API.loggedIn()) return showLogin(j.error); return showError(j.error); }
       S.email = j.email; S.name = j.name || j.email.split('@')[0]; S.course = j.course || '';
+      S.courses = j.courses || [S.course]; S.other = j.other || null; API.setCourse(S.courses.length > 1 ? S.course : null);
       try { if (S.course) localStorage.setItem('app-course', S.course); else localStorage.removeItem('app-course'); } catch { /* なし */ }
       applyTheme(); S.today = j.today; S.config = j.config; S.progress = j.progress;
       applyAppName(j.config.appName, j.config.subtitle);
@@ -258,7 +259,8 @@ const App = (() => {
     main().innerHTML = `
       <div class="hud">
         <div class="avatar">🧝</div>
-        <div class="who2"><div class="name">冒険者 ${esc(name)}${S.course ? ' <span class="course">⭐ 発展コース</span>' : ''}</div><div class="sub2">${esc(reg.ic + ' ' + reg.name)}を 冒険中</div></div>
+        <div class="who2"><div class="name">冒険者 ${esc(name)}${S.course ? ' <span class="course">⭐ 発展コース</span>' : ''}</div><div class="sub2">${esc(reg.ic + ' ' + reg.name)}を 冒険中</div>
+          ${S.courses && S.courses.length > 1 ? `<div class="worldsw"><button class="btn small worldbtn" id="toWorld">${S.course ? '🌅 元の世界へ' : '🌑 深淵の世界へ'}</button>${S.other ? `<span class="small">${S.course ? '元の世界' : '深淵の世界'}：${S.other.done}${S.other.total ? ' / ' + S.other.total : ''} レッスン クリア</span>` : ''}</div>` : ''}</div>
         <div class="res"><span class="pill">🔥 ${streak()}日</span><span class="pill">🗡️ ${learnedWords()}語</span><span class="pill">⏱ ${Math.round((P.studySec || 0) / 60)}分</span><span class="pill gold-pill">💰 ${gold().coins}G</span></div>
         <button class="gear" id="gear" aria-label="設定">⚙️</button>
       </div>
@@ -290,6 +292,7 @@ const App = (() => {
           ${API.pending() ? `<p class="pending">送信待ちの記録：${API.pending()}件（電波のよい場所で自動で送ります）</p>` : ''}
         </div>
       </div>`;
+    const tw = $('#toWorld'); if (tw) tw.onclick = switchWorld;
     $('#gear').onclick = showSettings; $('#toSet').onclick = showSettings; $('#toMap').onclick = showMap; $('#toGacha').onclick = showGacha; $('#toBook').onclick = () => showWordbook();
     $('#toMsg').onclick = () => showLetters();
     if (unreadN() && !S.letterPopped) { S.letterPopped = true; letterPopup(); }
@@ -526,7 +529,7 @@ const App = (() => {
   // ---------- レッスンの状態（端末に保存して、途中から再開できるように） ----------
   const SKEY = 'app-lesson-state';
   function loadState() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { return null; } }
-  function saveState(st) { try { localStorage.setItem(SKEY, JSON.stringify(st)); } catch { /* なし */ } }
+  function saveState(st) { try { st.c = S.course || ''; localStorage.setItem(SKEY, JSON.stringify(st)); } catch { /* なし */ } }
   function clearState() { try { localStorage.removeItem(SKEY); } catch { /* なし */ } }
 
   // 学習時間（画面を見ている間だけ数える）
@@ -550,6 +553,30 @@ const App = (() => {
     try { speechSynthesis.cancel(); } catch { /* なし */ }
   }
 
+  // ---------- 「両方」の生徒：元の世界（標準）⇄ 深淵の世界（発展） ----------
+  async function switchWorld() {
+    const to = S.courses.find((c) => c !== S.course);
+    if (to === undefined) return;
+    showLoading(to ? '🌑 深淵の世界へ わたっています…' : '🌅 元の世界へ もどっています…');
+    let j;
+    try { await API.flush(); j = await API.call('switchCourse', { to }); } catch (e) { return showError(e.message); }
+    if (!j.ok) { U.toast(j.error); return showHome(); }
+    // 途中のレッスンの記録（この端末）も、コースごとに しまっておく
+    try {
+      const slot = (c) => SKEY + ':' + (c || 'std');
+      const cur = localStorage.getItem(SKEY); if (cur) localStorage.setItem(slot(S.course), cur); else localStorage.removeItem(slot(S.course));
+      const nx = localStorage.getItem(slot(j.course)); if (nx) localStorage.setItem(SKEY, nx); else localStorage.removeItem(SKEY);
+    } catch { /* なし */ }
+    S.course = j.course || ''; S.courses = j.courses || S.courses; S.other = j.other || null; API.setCourse(S.course);
+    try { if (S.course) localStorage.setItem('app-course', S.course); else localStorage.removeItem('app-course'); } catch { /* なし */ }
+    applyTheme(); S.config = j.config; S.progress = j.progress;
+    try { localStorage.setItem('app-config', JSON.stringify(j.config)); } catch { /* なし */ }
+    Voice.configure(j.config);
+    S.list = j.words; S.words = {}; j.words.forEach((w) => { S.words[w.word] = w; });
+    showHome();
+    U.toast(S.course ? '🌑 深淵の世界へ ようこそ…' : '🌅 元の世界に もどってきた！');
+  }
+
   // ---------- レッスン ----------
   async function openLesson(n) {
     showLoading('レッスンを 準備しています…');
@@ -560,7 +587,7 @@ const App = (() => {
     const L = j.lesson;
     const words = L.words.concat(L.review || []).filter((w) => S.words[w]);
     let st = loadState();
-    if (!st || st.n !== n || (L.done && !st.replay)) { st = { n, step: 1 }; if (L.done) st.replay = String(Date.now()) + Math.random().toString(36).slice(2, 6); saveState(st); }
+    if (!st || st.n !== n || (st.c !== undefined && st.c !== S.course) || (L.done && !st.replay)) { st = { n, step: 1 }; if (L.done) st.replay = String(Date.now()) + Math.random().toString(36).slice(2, 6); saveState(st); }
     startClock(n);
     runStep(L, words, st);
   }

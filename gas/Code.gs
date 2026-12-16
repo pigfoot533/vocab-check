@@ -72,8 +72,10 @@ function doPost(e) {
       case 'init':
         return json_(withProgress_(who, function (p) {
           const bonus = loginBonus_(p, who);
-          return { ok: true, email: who, name: displayName_(who), course: p.course || '', serverTime: serverTime, today: today_(), words: loadWords_(), progress: publicProgress_(p), config: publicConfig_(), loginBonus: bonus, notices: noticesFor_(who) };
+          return { ok: true, email: who, name: displayName_(who), course: p.course || '', courses: coursesOf_(who), other: coursesOf_(who).length > 1 ? otherSummary_(p, true) : null, serverTime: serverTime, today: today_(), words: loadWords_(), progress: publicProgress_(p), config: publicConfig_(), loginBonus: bonus, notices: noticesFor_(who) };
         }, true));
+      case 'switchCourse': // 「両方」の生徒：標準 ⇄ 発展
+        return json_(withProgress_(who, function (p) { const r = switchCourse_(p, who, d.to); if (r.ok) r.other = otherSummary_(p, true); return r; }, true));
       case 'notices': // ギルドマスターからの通達（お知らせ。読むだけ。生徒からは送れない）
         return json_({ ok: true, notices: noticesFor_(who) });
       case 'startLesson':
@@ -259,6 +261,8 @@ function applyEvents_(p, who, events) {
       if (at <= (p.evAt[dev] || 0)) return; // もう受け取った記録
       seenAt[dev] = Math.max(seenAt[dev] || 0, at);
     }
+    // 「両方」の生徒：切りかえる前のコースの記録（あとから届いた分）は、学習ログに残すだけで、いまのコースの進み具合には入れない
+    if (typeof ev.c === 'string' && ev.c !== (p.course || '')) { rows.push(ev); return; }
     const w = ev.word;
     if (EVENT_TYPES.indexOf(ev.type) < 0) odd.push('アプリにない種類の記録「' + String(ev.type).slice(0, 30) + '」');
     if (ev.type === 'skip' && !allowSkip) odd.push('本番では出ない「スキップ」の記録（レッスン' + ev.lesson + '）');
@@ -546,9 +550,16 @@ function withProgress_(who, fn, write) {
     let p = newProgress_();
     if (row >= 2) { try { p = JSON.parse(sh.getRange(row, 2).getValue()) || p; } catch (e) { /* 壊れていたら新しく */ } }
     // コース：名簿のコースが変わっていたら、新しいコースのレッスン1から（前のコースの記録は prev に残す）
-    const course = courseOf_(who);
+    // 「両方」の生徒は、2つのコースのうち いま選んでいるほう（p.course）。もう一方の記録は p.other にしまってある
+    const list = coursesOf_(who);
+    const course = list.indexOf(p.course || '') >= 0 ? (p.course || '') : list[0];
     CUR_COURSE = course;
-    if ((p.course || '') !== course) {
+    if ((p.course || '') !== course && p.other && (p.other.course || '') === course) {
+      const from = p.course || '';
+      swapCourse_(p, course); // しまってあったコースの記録に戻す（先生が名簿を「両方」から書きかえたときなど）
+      logRows_(who, [{ type: 'courseChange', detail: { from: from || '標準', to: course || '標準', restored: true } }]);
+      write = true;
+    } else if ((p.course || '') !== course) {
       const started = Object.keys(p.lessons || {}).length || (p.pop && (p.pop.history || []).length) || (p.final && p.final.tries);
       if (started) {
         const old = JSON.parse(JSON.stringify(p)); delete old.prev;
@@ -564,9 +575,11 @@ function withProgress_(who, fn, write) {
       try { recheckLessons_(p, who); } catch (e) { /* 見張りの失敗で、生徒の操作は止めない */ }
       const done = Object.keys(p.lessons || {}).filter(function (k) { return p.lessons[k].done; }).length;
       const r = rosterInfo_(who); // G〜I列：名簿のクラス・番号・名前（見やすくするため）
-      const vals = [[who, JSON.stringify(p), new Date(), done, Math.round((p.studySec || 0) / 60), course || '標準', r.cls, r.no, r.name]];
+      const both = coursesOf_(who).length > 1, o = otherSummary_(p, false);
+      const vals = [[who, JSON.stringify(p), new Date(), done, Math.round((p.studySec || 0) / 60), (p.course || '標準') + (both ? '（両方）' : ''), r.cls, r.no, r.name,
+        o ? (o.course || '標準') + '：' + o.done + 'レッスン完了' : '']];
       if (row < 2) row = progressRow_(sh, who, true);
-      sh.getRange(row, 1, 1, 9).setValues(vals);
+      sh.getRange(row, 1, 1, 10).setValues(vals);
     }
     return res;
   });
@@ -630,6 +643,51 @@ function courseOf_(email) {
   const e = String(email).toLowerCase();
   for (let i = 0; i < rows.length; i++) if (String(rows[i][0]).trim().toLowerCase() === e) return String(rows[i][col]).trim();
   return '';
+}
+// 「両方」：標準と発展の両方を進める（アプリの村の画面で切りかえる）。発展のコース名は「両方:発展2」のように書ける。
+// 書いていなければ、「単語_○○」シートが1つだけならそのコース、なければ「発展」
+function coursesOf_(email) {
+  const raw = String(courseOf_(email) || '').normalize('NFKC').trim();
+  const m = raw.match(/^両方\s*(?:[:(]\s*([^)]*?)\s*\)?)?$/);
+  if (!m) return [raw];
+  let adv = (m[1] || '').trim();
+  if (!adv) {
+    const names = SpreadsheetApp.getActiveSpreadsheet().getSheets().map(function (x) { return x.getName(); }).filter(function (n) { return /^単語_./.test(n); });
+    adv = names.length === 1 ? names[0].slice(3) : '発展';
+  }
+  return ['', adv];
+}
+// コースごとの記録：lessons・stats・pop・final など。ゴールド・アイテム・1日のレッスン数・学習時間などは2つのコースで共通
+const SHARED_KEYS = ['v', 'createdAt', 'gold', 'days', 'evAt', 'studySec', 'prev', 'other'];
+function swapCourse_(p, to) {
+  const cur = {};
+  Object.keys(p).forEach(function (k) { if (SHARED_KEYS.indexOf(k) < 0) { cur[k] = p[k]; delete p[k]; } });
+  const next = p.other && (p.other.course || '') === to ? p.other.data : { lessons: {}, stats: {} };
+  Object.keys(next).forEach(function (k) { p[k] = next[k]; });
+  p.lessons = p.lessons || {}; p.stats = p.stats || {};
+  p.course = to;
+  p.other = { course: cur.course || '', data: cur };
+}
+// 村の画面の「深淵の世界へ」「元の世界へ」
+function switchCourse_(p, who, to) {
+  const list = coursesOf_(who);
+  to = String(to || '');
+  if (list.length < 2 || list.indexOf(to) < 0) return { ok: false, error: 'このコースには 切りかえられません' };
+  if ((p.course || '') !== to) {
+    const from = p.course || '';
+    swapCourse_(p, to);
+    logRows_(who, [{ type: 'courseSwitch', detail: { from: from || '標準', to: to || '標準' } }]);
+  }
+  CUR_COURSE = to;
+  return { ok: true, course: to, courses: list, words: loadWords_(), progress: publicProgress_(p), config: publicConfig_() };
+}
+// しまってあるほうのコースの進み具合（完了レッスン数・レッスン数）
+function otherSummary_(p, withTotal) {
+  if (!p.other) return null;
+  const o = p.other.data || {}, done = Object.keys(o.lessons || {}).filter(function (k) { return o.lessons[k].done; }).length;
+  let total = 0;
+  if (withTotal) { const keep = CUR_COURSE; try { CUR_COURSE = p.other.course || ''; total = lessonCount_(config_()); } catch (e) { /* シートがない */ } finally { CUR_COURSE = keep; } }
+  return { course: p.other.course || '', done: done, total: total };
 }
 function courseSheetName_(course) { return course ? '単語_' + course : '単語'; }
 
@@ -865,7 +923,7 @@ function setupProduction() {
 }
 // 「進捗」シートの F〜I列の見出し
 function progressHeader_(sh) {
-  if (String(sh.getRange(1, 9).getValue()) !== '名前') sh.getRange(1, 6, 1, 4).setValues([['コース', 'クラス', '番号', '名前']]);
+  if (String(sh.getRange(1, 10).getValue()) !== 'ほかのコース') sh.getRange(1, 6, 1, 5).setValues([['コース', 'クラス', '番号', '名前', 'ほかのコース']]);
 }
 // 名簿のクラス・番号・名前（名簿にない人は空欄）
 function rosterInfo_(email) {
@@ -1003,7 +1061,7 @@ function noticesFor_(who) {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('お知らせ');
   if (!sh || sh.getLastRow() < 2) return [];
   const e = String(who || '').toLowerCase(), info = rosterInfo_(e), cls = normClass_(info.cls), cn = rosterClassNo_(e);
-  const course = String(courseOf_(e) || '').trim();
+  const courses = coursesOf_(e).filter(String);
   const now = new Date();
   const hit = function (to) {
     const t = String(to || '').normalize('NFKC').trim();
@@ -1013,7 +1071,7 @@ function noticesFor_(who) {
       if (!x) return false;
       if (lx === e) return true;
       if (lx.charAt(0) === '@' && e.slice(-lx.length) === lx) return true;
-      if (course && x === course) return true;
+      if (courses.indexOf(x) >= 0) return true;
       if (cls && normClass_(x) === cls) return true;
       const m = lx.match(/^([^@-]+)-0*(\d+)$/);
       if (m && cn && normClass_(m[1]) + '-' + Number(m[2]) === cn) return true;
@@ -1040,7 +1098,7 @@ function makeClassView() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName('進捗（クラス順）') || ss.insertSheet('進捗（クラス順）');
   sh.clear();
-  sh.getRange(1, 1, 1, 7).setValues([['クラス', '番号', '名前', 'コース', '完了レッスン数', '学習時間(分)', '最後に使った時刻']]).setFontWeight('bold');
+  sh.getRange(1, 1, 1, 8).setValues([['クラス', '番号', '名前', 'コース', '完了レッスン数', '学習時間(分)', '最後に使った時刻', 'ほかのコース']]).setFontWeight('bold');
   sh.getRange(2, 1).setFormula(classViewFormula_());
   sh.setFrozenRows(1);
   sh.getRange('G:G').setNumberFormat('m/d hh:mm');
@@ -1206,8 +1264,8 @@ function markOfflineDone_(p, who, list) {
 
 function classViewFormula_() {
   const em = 'TRIM(\'名簿\'!A2:A)';
-  const look = function (col, def) { return 'IFNA(VLOOKUP(' + em + ',\'進捗\'!A:E,' + col + ',FALSE),' + def + ')'; };
-  return '=ARRAYFORMULA(IFERROR(SORT(FILTER({\'名簿\'!C2:C,\'名簿\'!D2:D,\'名簿\'!B2:B,\'名簿\'!E2:E,' + look(4, 0) + ',' + look(5, 0) + ',' + look(3, '""') + '},' + em + '<>""),1,TRUE,2,TRUE),"名簿に生徒がいません"))';
+  const look = function (col, def) { return 'IFNA(VLOOKUP(' + em + ',\'進捗\'!A:J,' + col + ',FALSE),' + def + ')'; };
+  return '=ARRAYFORMULA(IFERROR(SORT(FILTER({\'名簿\'!C2:C,\'名簿\'!D2:D,\'名簿\'!B2:B,\'名簿\'!E2:E,' + look(4, 0) + ',' + look(5, 0) + ',' + look(3, '""') + ',' + look(10, '""') + '},' + em + '<>""),1,TRUE,2,TRUE),"名簿に生徒がいません"))';
 }
 // 「進捗」シートの全員に、名簿のクラス・番号・名前を入れる（すでにある行の分。1回だけ手動で実行。名簿を直したときも実行してよい）
 // これからは、生徒が使うたびに自動で入る
