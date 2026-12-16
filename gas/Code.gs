@@ -1065,9 +1065,75 @@ function onOpen() {
       .addItem('完了扱いを反映', 'applyOfflineDone')
       .addItem('「完了扱い」シートを作る', 'makeOfflineSheet')
       .addItem('進捗（クラス順）を作り直す', 'makeClassView')
+      .addItem('発音ログを表示（「発音ログ」シートのB1の単語）', 'showPronLog')
       .addToUi();
   } catch (e) { /* メニューを出せないとき（エディタから実行など）は何もしない */ }
 }
+// ---------- 発音ログ（特定の単語の発音判定を見る） ----------
+// 「発音ログ」シートの B1 に単語（カンマで複数可）、D1 にクラス（空欄なら全員）を書いて、メニュー「発音ログを表示」
+// 学習ログから、その単語の発音の記録を集める：
+//   不合格 … 判定で落ちた1回ごと（pronTry）。ステップ2「発音」と、ステップ3「書く練習」の声出し
+//   合格・スキップ … ステップ2でその単語を終えたとき（pron）。「試した回数」はそれまでに言った回数
+const PRON_HEAD = ['受信時刻', 'クラス', '番号', '名前', 'メール', 'レッスン', 'ステップ', '結果', '試した回数', '落ちた理由', '聞こえた音', '一致率', '子音の一致', '声の長さ(秒)', 'スコア', '指摘', '注意（合格に影響しない）', '単語'];
+function makePronLogSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('発音ログ');
+  if (!sh) {
+    sh = ss.insertSheet('発音ログ');
+    sh.getRange(1, 1, 1, 5).setValues([['単語 →', '', 'クラス →', '', '← 書いたら、メニュー「単語の冒険」→「発音ログを表示」（単語はカンマで複数。クラスは空欄なら全員）']]);
+    sh.setFrozenRows(4);
+  }
+  return sh;
+}
+// 落ちた理由を読みやすく：word＝単語に聞こえない、silent＝声が聞こえない、R→L＝r を l と聞きまちがえる位置、insert＝余分な母音
+function pronWhy_(why) {
+  return String(why || '').split(',').filter(String).map(function (x) {
+    return x === 'word' ? '単語に聞こえない' : x === 'silent' ? '声が聞こえない' : x === 'insert' ? '余分な母音' : /→/.test(x) ? x + '（音のとりちがえ）' : x;
+  }).join('、');
+}
+function showPronLog() {
+  const sh = makePronLogSheet();
+  const words = String(sh.getRange(1, 2).getValue()).split(/[,、\s]+/).map(function (w) { return w.trim().toLowerCase(); }).filter(String);
+  const cls = normClass_(sh.getRange(1, 4).getValue());
+  const last = sh.getLastRow();
+  if (last >= 2) sh.getRange(2, 1, last - 1, PRON_HEAD.length).clearContent();
+  if (!words.length) { sh.getRange(2, 1).setValue('B1 に単語を書いてください'); return 0; }
+  // 名簿（メール → クラス・番号・名前）
+  const roster = {};
+  const rs = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('名簿');
+  if (rs && rs.getLastRow() >= 2) rs.getRange(2, 1, rs.getLastRow() - 1, 4).getValues().forEach(function (r) { roster[String(r[0]).trim().toLowerCase()] = { name: String(r[1]).trim(), cls: String(r[2]).trim(), no: r[3] }; });
+  const log = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('学習ログ');
+  const out = [], students = {}, CH = 20000;
+  const n = log ? log.getLastRow() - 1 : 0;
+  for (let start = 2; start < n + 2; start += CH) { // 大きなシートは少しずつ読む
+    const rows = log.getRange(start, 1, Math.min(CH, n + 2 - start), 7).getValues();
+    rows.forEach(function (r) {
+      const type = r[3]; if (type !== 'pronTry' && type !== 'pron') return;
+      const w = String(r[5]).toLowerCase(); if (words.indexOf(w) < 0) return;
+      const mail = String(r[1]).trim().toLowerCase(), info = roster[mail] || { name: '', cls: '', no: '' };
+      if (cls && normClass_(info.cls) !== cls) return;
+      let d = {}; try { d = JSON.parse(r[6]) || {}; } catch (e) { /* なし */ }
+      if (d.replay) return; // クリアしたレッスンのやり直しは入れない
+      const st = students[mail] = students[mail] || { pass: 0, skip: 0, fail: 0, tries: 0 };
+      let result, tries = '', step = d.step === 'write' ? '3 書く練習' : '2 発音';
+      if (type === 'pron') { result = d.skipped ? 'スキップ' : '合格'; tries = d.tries || ''; if (d.skipped) st.skip++; else { st.pass++; st.tries += Number(d.tries) || 0; } }
+      else { result = '不合格'; st.fail++; }
+      const pct = function (x) { return typeof x === 'number' ? Math.round(x * 100) + '%' : ''; };
+      out.push([r[0], info.cls, info.no, info.name, mail, r[4], step, result, tries, pronWhy_(d.why), d.heard || '', pct(d.rate), pct(d.cons), d.sec || '', d.score === undefined ? '' : d.score, d.codes || '', d.soft || '', w]);
+    });
+  }
+  // クラス・番号・時刻の順
+  out.sort(function (a, b) { return String(a[1]).localeCompare(String(b[1])) || (Number(a[2]) || 0) - (Number(b[2]) || 0) || String(a[4]).localeCompare(String(b[4])) || (new Date(a[0]) - new Date(b[0])); });
+  const ms = Object.keys(students), passed = ms.filter(function (m) { return students[m].pass; });
+  const skipped = ms.filter(function (m) { return students[m].skip && !students[m].pass; }).length;
+  const fails = ms.reduce(function (a, m) { return a + students[m].fail; }, 0);
+  const avg = passed.length ? Math.round(passed.reduce(function (a, m) { return a + students[m].tries; }, 0) / passed.length * 10) / 10 : '-';
+  sh.getRange(2, 1).setValue('「' + words.join(', ') + '」' + (cls ? '（' + sh.getRange(1, 4).getValue() + '）' : '') + '：' + ms.length + '人／合格 ' + passed.length + '人（平均 ' + avg + '回 言って合格）／合格せずスキップ ' + skipped + '人／不合格の判定 ' + fails + '回（' + Utilities.formatDate(new Date(), TZ, 'M/d HH:mm') + ' 時点）');
+  sh.getRange(4, 1, 1, PRON_HEAD.length).setValues([PRON_HEAD]);
+  if (out.length) sh.getRange(5, 1, out.length, PRON_HEAD.length).setValues(out);
+  return out.length;
+}
+
 // 「1-7」「8,9,10」「12」「１〜３」→ [1..7] など
 function parseLessons_(spec) {
   const out = [];

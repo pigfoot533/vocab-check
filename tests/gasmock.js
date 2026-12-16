@@ -6,6 +6,7 @@ class Range { constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr
   getValues() { const o = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) { const R = this.sh.d[this.r - 1 + i] || []; row.push(R[this.c - 1 + j] === undefined ? '' : R[this.c - 1 + j]); } o.push(row); } return o; }
   getValue() { return this.getValues()[0][0]; }
   setValue(v) { return this.setValues([[v]]); }
+  clearContent() { for (let i = 0; i < this.nr; i++) { const R = this.sh.d[this.r - 1 + i]; if (R) for (let j = 0; j < this.nc; j++) R[this.c - 1 + j] = ""; } return this; }
   setValues(v) { for (let i = 0; i < this.nr; i++) { this.sh.d[this.r - 1 + i] = this.sh.d[this.r - 1 + i] || []; for (let j = 0; j < this.nc; j++) this.sh.d[this.r - 1 + i][this.c - 1 + j] = v[i][j]; } return this; } }
 class Sheet { constructor(n) { this.n = n; this.d = []; } appendRow(r) { this.d.push(r.slice()); } getLastRow() { return this.d.length; }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); } setFrozenRows() {} setColumnWidth() {} deleteRows(s, n) { this.d.splice(s - 1, n); } }
