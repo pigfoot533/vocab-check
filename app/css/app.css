@@ -531,3 +531,13 @@ body.another .wb-ex .ja { color: inherit; opacity: .85; }
 .gp-crest { font-size: 26px; }
 .gp-list { display: grid; gap: 16px; text-align: left; padding: 4px 6px; }
 .guild-pop .small { color: #f3d9a4; }
+/* 書きのテスト：時間切れのときに打ちこむキーボード（予測変換・自動修正が入らないよう、アプリの中のボタン） */
+.typed { font-family: var(--en); font-size: 34px; letter-spacing: .06em; min-height: 52px; margin: 4px auto 8px; padding: 4px 14px; max-width: 520px; border-bottom: 3px solid #6b5232; text-transform: none; }
+.typed .caret { display: inline-block; width: 3px; height: 34px; margin-left: 2px; vertical-align: -6px; background: #6b5232; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.kbd { display: flex; flex-direction: column; gap: 6px; align-items: center; max-width: 640px; margin: 0 auto; user-select: none; -webkit-user-select: none; }
+.kbd .kr { display: flex; gap: 5px; justify-content: center; width: 100%; }
+.kbd .key { flex: 0 1 54px; min-width: 0; height: 52px; font-family: var(--en); font-size: 24px; text-transform: none; border: 2px solid #6b5232; border-radius: 8px; background: #fff8e6; color: #3b2a14; touch-action: manipulation; }
+.kbd .key:active { background: #ffd98a; }
+.kbd .key.wide { flex: 0 1 180px; font-family: inherit; font-size: 16px; }
+.kbd .gbtn { flex: 0 1 200px; }

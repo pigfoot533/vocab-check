@@ -588,7 +588,7 @@ const App = (() => {
       ${n ? `<div class="bar lprog"><div style="width:${Math.round(i / n * 100)}%"></div></div>` : ''}`;
   }
   function bindHeader() {
-    const b = $('#back'); if (b) b.onclick = () => { if (confirm('村に戻りますか？（このステップは最初からになります）')) { stopAll(); showHome(); } };
+    const b = $('#back'); if (b) b.onclick = () => { if (confirm('村に戻りますか？')) { stopAll(); showHome(); } };
     const k = $('#skipLesson'); if (k) k.onclick = openSkip;
   }
   // 試作品用：ステップやレッスンを飛ばす（「設定」シートで「いいえ」にすると出ない）
@@ -906,7 +906,7 @@ const App = (() => {
   }
   // 村・設定・開始前の画面に出す「発音AIの準備」（まだ端末にないときだけ）
   async function fillAiPrep(el, after) {
-    if (!el || await Voice.modelReady()) return;
+    if (!el || await Voice.modelReady() || !el.isConnected) return; // 調べている間に 画面が変わったときは 何もしない
     el.innerHTML = `<section class="parch aiprep"><h2>🎙️ 発音判定のAIを 準備しよう</h2>${DL_HTML}</section>`;
     bindDownload(() => { el.innerHTML = '<section class="parch aiprep"><h2>✅ 発音判定のAIを 準備できた！</h2><p>この端末に 保存したので、次からは すぐ 使えます。</p></section>'; if (after) after(); });
   }
@@ -999,8 +999,8 @@ const App = (() => {
             await nextButton($('#skip'), i + 1 < list.length ? 'つぎの 単語へ ▶' : 'つぎへ ▶');
             busy = false; i++; return showWord();
           }
-          if (tries - passes >= 10 && !$('#skipBtn')) {
-            $('#skip').innerHTML = '<button class="btn" id="skipBtn">この単語は 次へ進む（記録されます）</button>';
+          if (tries - passes >= 3 && !$('#skipBtn')) { // 3回 言っても 合格できないときは、先に進める（もう一度 ためしてもよい）
+            $('#skip').innerHTML = '<p class="small muted">3回 ためしても 合格できなかったら、先に 進んでよいぞ。</p><button class="btn" id="skipBtn">この単語は 次へ進む ▶</button>';
             $('#skipBtn').onclick = () => { API.record({ type: 'pron', lesson: L.n, word: w, tries, skipped: true }); i++; showWord(); };
           }
         } catch (e) {
@@ -1046,7 +1046,7 @@ const App = (() => {
       if (i >= list.length) return next();
       st.sub = i; saveState(st);
       const w = list[i], hidden = rep > 1;
-      let busy = false, spoke = false;
+      let busy = false, spoke = false, fails = 0;
       main().innerHTML = lessonHeader(L, 3, i, list.length) + `
         <section class="parch" style="text-align:center">
           <p class="small muted" style="font-weight:700">まず 単語を 声に出して 言い、そのあと 石版に 1文字ずつ きざめ（${rep} / ${REPS}回目）</p>
@@ -1058,6 +1058,7 @@ const App = (() => {
             <button class="gbtn" id="say2">🎙️ 単語を 言う</button>
             <button class="btn small" id="hear">🔊 お手本</button>
             <div class="meter"><div id="lv"></div></div>
+            <div id="sayskip"></div>
           </div>
           <div class="wstep locked" id="writeStep">
             <span class="wnum">②</span>
@@ -1075,6 +1076,13 @@ const App = (() => {
       cleanups.push(() => boxes.destroy());
       const setEr = bindTools(boxes);
       $('#hear').onclick = () => { Rec.audioCtx(); Voice.speak(w); };
+      const unlock = (msg, label) => {
+        spoke = true; $('#sayskip').innerHTML = '';
+        $('#sayStep').classList.add('done'); $('#say2').disabled = true; if (label) $('#say2').textContent = label;
+        $('#writeStep').classList.remove('locked'); boxes.opt.disabled = false;
+        $('#msg').innerHTML = msg + '<span class="tri">▼</span>';
+        $('#writeStep').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
       // ① 単語を言う
       $('#say2').onclick = async () => {
         if (busy || spoke) return; busy = true; Rec.audioCtx();
@@ -1090,13 +1098,14 @@ const App = (() => {
             $('#msg').innerHTML = `<span class="ng">${pr.silent ? '声が 聞こえなかったぞ。' : '単語が 聞き取れなかったぞ。'}</span><br>お手本を 聞いて、もう一度 言ってみよう。<span class="tri">▼</span>`;
             API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: false });
             $('#say2').disabled = false; busy = false;
+            // 3回 言っても 聞き取ってもらえないときは、書くほうへ 進める（もう一度 言ってもよい）
+            if (++fails >= 3 && !$('#sayOn')) {
+              $('#sayskip').innerHTML = '<p class="small muted">3回 ためしても だめなら、先に 進んでよいぞ。</p><button class="btn small" id="sayOn">✍️ 書くほうへ 進む</button>';
+              $('#sayOn').onclick = () => { if (spoke) return; API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: false, pronSkip: true }); unlock('▶ 声は あとで また 練習しよう。石版に きざむのじゃ。'); };
+            }
             return;
           }
-          spoke = true;
-          $('#sayStep').classList.add('done'); $('#say2').textContent = '⭕ 言えた！';
-          $('#writeStep').classList.remove('locked'); boxes.opt.disabled = false;
-          $('#msg').innerHTML = `<span class="ok">⭕ 聞こえたぞ！</span> つぎは 石版に きざむのじゃ。<span class="tri">▼</span>`;
-          $('#writeStep').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          unlock(`<span class="ok">⭕ 聞こえたぞ！</span> つぎは 石版に きざむのじゃ。`, '⭕ 言えた！');
         } catch (e) {
           if (/マイク/.test(e.message)) { await micBlocked(L, 3, e.message); return showWord(rep); }
           $('#msg').textContent = e.message; $('#say2').disabled = false;
@@ -1147,7 +1156,7 @@ const App = (() => {
     const ask = () => {
       if (qi >= opt.words.length) return opt.done(results);
       const w = opt.words[qi], limit = 15 + 3 * w.length;
-      let left = limit, done = false, wentAway = false, picking = false;
+      let left = limit, done = false, wentAway = false, picking = false, typing = false, ttimer = null, triedRead = false;
       main().innerHTML = opt.top(qi, opt.words.length, results) + `
         <section class="parch" style="text-align:center">
           <p class="small muted" style="font-weight:700">${opt.lead(qi, opt.words.length)}</p>
@@ -1169,24 +1178,53 @@ const App = (() => {
         left -= 0.25;
         const tb = $('#tb'); if (tb) { tb.style.width = Math.max(0, left / limit * 100) + '%'; tb.className = left < 5 ? 'low' : ''; }
         const sc = $('#sec'); if (sc) sc.textContent = `のこり ${Math.max(0, Math.ceil(left))}秒`;
-        if (left <= 0) finish(true);
+        if (left <= 0) { if (!wentAway && (boxes.hasInk() || triedRead)) startTyping(); else finish(true); }
       }, 250);
-      cleanups.push(() => { clearInterval(timer); boxes.destroy(); document.removeEventListener('visibilitychange', away); });
+      cleanups.push(() => { clearInterval(timer); clearInterval(ttimer); document.removeEventListener('keydown', onKey); boxes.destroy(); document.removeEventListener('visibilitychange', away); });
+      // 時間いっぱい使っても答えられなかった（字を書いたのに 正しく読み取ってもらえなかった）とき：アプリの中のキーボードで打ちこんで答える
+      // iPad の予測変換・自動修正・スペルチェックが働かないよう、ふつうの入力欄は使わない（文字ボタン か 外付けキーボードの1文字ずつ）
+      let typed = '', onKey = () => {};
+      const startTyping = () => {
+        if (typing || done) return;
+        typing = true; clearInterval(timer); boxes.opt.disabled = true; setEr(false);
+        $('#ans').style.display = 'none'; $('.hw-tools').style.display = 'none';
+        typed = w[0];
+        const limitT = 10 + 2 * w.length; let tleft = limitT;
+        const KR = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+        $('#pick').innerHTML = `<p class="pickq">⌨️ 時間切れ！ 字が うまく 読み取られなかったなら、打ちこんで 答えよう</p>
+          <p class="small muted">のこり <b id="tsec">${limitT}</b>秒 ｜ 最初の文字は 入っている</p>
+          <div class="typed" id="typed"></div>
+          <div class="kbd">${KR.map((r) => `<div class="kr">${r.split('').map((c) => `<button class="key" data-c="${c}">${c}</button>`).join('')}</div>`).join('')}
+            <div class="kr"><button class="key wide" data-c="BS">⌫ 1文字 消す</button><button class="gbtn" id="tok">⚔️ 答える</button></div></div>`;
+        const show = () => { $('#typed').innerHTML = `<span>${esc(typed)}</span><span class="caret"></span>`; };
+        const press = (c) => { if (done) return; if (c === 'BS') { if (typed.length > 1) typed = typed.slice(0, -1); } else if (typed.length < 30) typed += c; show(); };
+        $('#pick').querySelectorAll('.key').forEach((b) => { b.onclick = () => press(b.dataset.c); });
+        onKey = (e) => { if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return; if (/^[a-z]$/i.test(e.key)) { e.preventDefault(); press(e.key.toLowerCase()); } else if (e.key === 'Backspace') { e.preventDefault(); press('BS'); } else if (e.key === 'Enter') { e.preventDefault(); $('#tok').click(); } };
+        document.addEventListener('keydown', onKey);
+        $('#tok').onclick = () => { if (typed.length > 1) finish(false, typed, [], true); };
+        show();
+        ttimer = setInterval(() => {
+          tleft -= 0.25; const el = $('#tsec'); if (el) el.textContent = Math.max(0, Math.ceil(tleft)); const sc = $('#sec'); if (sc) sc.textContent = `のこり ${Math.max(0, Math.ceil(tleft))}秒`;
+          const tb = $('#tb'); if (tb) { tb.style.width = Math.max(0, tleft / limitT * 100) + '%'; tb.className = tleft < 5 ? 'low' : ''; }
+          if (tleft <= 0) finish(true, null, [], true);
+        }, 250);
+        $('#pick').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
       const setEr = bindTools(boxes);
       // chosen：生徒が選んだ読み取り結果（時間切れ・書いていないときは null）
-      const finish = async (timeout, chosen = null, cands = []) => {
-        if (done) return; done = true; clearInterval(timer); document.removeEventListener('visibilitychange', away);
+      const finish = async (timeout, chosen = null, cands = [], byType = false) => {
+        if (done) return; done = true; clearInterval(timer); clearInterval(ttimer); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', away);
         boxes.opt.disabled = true; $('#pick').innerHTML = '';
-        const text = chosen == null ? boxes.read().text : chosen;
+        const text = byType ? (chosen == null ? typed : chosen) : chosen == null ? boxes.read().text : chosen;
         const ok = !timeout && !wentAway && chosen != null && HW.letters(chosen) === HW.letters(w); // 空白・記号のちがいは見ない
         // 正しく書いたつもりなのに、正解が選択肢に出なかったとき（手本の調整用の記録）
-        if (!timeout && !wentAway && boxes.hasInk() && !cands.some((c) => HW.letters(c.text) === HW.letters(w))) API.record({ type: 'hwMiss', word: w, detail: { test: true, cands: cands.map((c) => c.text).join(','), misses: boxes.misses(w) } });
+        if (!byType && !timeout && !wentAway && boxes.hasInk() && !cands.some((c) => HW.letters(c.text) === HW.letters(w))) API.record({ type: 'hwMiss', word: w, detail: { test: true, cands: cands.map((c) => c.text).join(','), misses: boxes.misses(w) } });
         results.push({ w, word: w, ok });
         if (opt.save) opt.save(results);
-        opt.record(w, ok, text, !!timeout, wentAway);
+        opt.record(w, ok, text, !!timeout, wentAway, byType);
         if (opt.onHit) opt.onHit(ok, results);
         $('#ans').disabled = true;
-        const why = timeout ? '（時間切れ）' : wentAway ? '（テスト中に 画面を はなれたため 不正解）' : '';
+        const why = timeout ? '（時間切れ）' : wentAway && byType ? '（画面を はなれたため 不正解）' : wentAway ? '（テスト中に 画面を はなれたため 不正解）' : '';
         $('#res').innerHTML = opt.reveal === 'mark'
           ? (ok ? '<span class="fb ok">⭕ 正解！</span>' : `<span class="fb ng">❌ 不正解</span>${why}`)
           : (ok ? `<span class="fb ok">⭕ 正解！</span> <b style="font-family:var(--en)">${esc(w)}</b>`
@@ -1206,7 +1244,7 @@ const App = (() => {
           <button class="btn small" id="rewrite">🧽 どれでもない（書き直す）</button>`;
         $('#pick').querySelectorAll('.pickw').forEach((b) => { b.onclick = () => finish(false, cands[+b.dataset.k].text, cands); });
         $('#rewrite').onclick = () => {
-          picking = false; boxes.opt.disabled = false; $('#ans').style.display = ''; $('#pick').innerHTML = '';
+          picking = false; triedRead = true; boxes.opt.disabled = false; $('#ans').style.display = ''; $('#pick').innerHTML = '';
           API.record({ type: 'hwRewrite', word: w, detail: { cands: cands.map((c) => c.text).join(','), misses: boxes.misses(w) } });
         };
         $('#pick').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -1230,7 +1268,7 @@ const App = (() => {
       saved: T.res,
       save: (r) => { T.res = r.map((x) => ({ w: x.w, word: x.word, ok: x.ok })); saveState(st); },
       reveal: 'answer',
-      record: (w, ok, read, timeout, left) => API.record({ type: 'test', lesson: L.n, word: w, correct: ok, read, timeout, left, round: T.round }),
+      record: (w, ok, read, timeout, left, typed) => API.record(Object.assign({ type: 'test', lesson: L.n, word: w, correct: ok, read, timeout, left, round: T.round }, typed ? { typed: true } : {})),
       done: (results) => grade(results),
     });
     const grade = (results) => {
@@ -1361,7 +1399,7 @@ const App = (() => {
       saved: loadBattle(quiz.id),
       save: (r) => saveBattle(quiz.id, r),
       reveal,
-      record: (w, ok, read, timeout, left) => API.record({ type, word: w, correct: ok, read, timeout, left }),
+      record: (w, ok, read, timeout, left, typed) => API.record(Object.assign({ type, word: w, correct: ok, read, timeout, left }, typed ? { typed: true } : {})),
       onHit: (ok) => { const b = $('#bossmini'); if (b && ok) b.classList.add('hitnow'); },
       done: (r) => { saveBattle(null); done(r); },
     });
