@@ -53,13 +53,17 @@ const API = (() => {
     try { localStorage.setItem('app-lastat', String(lastAt)); } catch { /* なし */ }
   }
   let flushing = null;
+  // 箱の記録を送る。送っている途中に呼ばれたら、それが終わってから「そのあとに増えた記録」も送る
+  // （レッスン完了の前に await すれば、それまでの記録が全部とどいている。送れなかったときは あとで送り直す）
   function flush() {
-    if (flushing || !queue.length || !token) return flushing || Promise.resolve();
+    if (!queue.length || !token) return flushing || Promise.resolve();
+    if (flushing) return flushing.then(() => flush());
     const batch = queue.slice(0, 200);
+    let sent = false;
     flushing = call('events', { events: batch }, { tries: 2 }).then((j) => {
-      if (j.ok) { queue = queue.slice(batch.length); saveQ(); if (window.App) App.onProgress(j.progress); }
+      if (j.ok) { queue = queue.slice(batch.length); saveQ(); sent = true; if (window.App) App.onProgress(j.progress); }
     }).catch(() => { /* あとで送り直す */ }).finally(() => { flushing = null; });
-    return flushing;
+    return flushing.then(() => (sent && queue.length ? flush() : undefined));
   }
   setInterval(flush, 30000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });

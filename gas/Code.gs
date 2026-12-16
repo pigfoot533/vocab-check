@@ -561,6 +561,7 @@ function withProgress_(who, fn, write) {
     }
     const res = fn(p);
     if (write) {
+      try { recheckLessons_(p, who); } catch (e) { /* 見張りの失敗で、生徒の操作は止めない */ }
       const done = Object.keys(p.lessons || {}).filter(function (k) { return p.lessons[k].done; }).length;
       const r = rosterInfo_(who); // G〜I列：名簿のクラス・番号・名前（見やすくするため）
       const vals = [[who, JSON.stringify(p), new Date(), done, Math.round((p.studySec || 0) / 60), course || '標準', r.cls, r.no, r.name]];
@@ -885,13 +886,17 @@ const EVENT_TYPES = ['quiz', 'pron', 'pronTry', 'write', 'test', 'popAns', 'fina
 // レッスン中の記録から、どの単語を どのステップで やったかを覚える（レッスン完了のときに確かめる）
 function noteEvidence_(p, ev) {
   const L = p.lessons[ev.lesson];
-  if (!L || L.done || ev.replay || !ev.word) return;
+  if (!L || (L.done && !L.recheck) || ev.replay || !ev.word) return;
   const k = ev.type === 'quiz' ? (ev.correct ? 'quiz' : '') : (['pron', 'write', 'test'].indexOf(ev.type) >= 0 ? ev.type : '');
   if (!k) return;
   const e = (L.ev = L.ev || {}); const a = (e[k] = e[k] || []);
   if (a.indexOf(ev.word) < 0 && a.length < 200) a.push(String(ev.word).slice(0, 60));
 }
-function checkLesson_(p, who, n, L) {
+// レッスン完了のときに確かめる。速すぎる完了は、すぐ知らせる。
+// 記録が足りないだけのときは、すぐには知らせない（電波や通信の順番で、完了より あとに届く記録がある）。
+// あとから届いた記録で足りれば、知らせない。完了から30分たっても足りなければ、「要確認」に書いてメールで知らせる
+const RECHECK_MIN = 30;
+function lessonGaps_(L) {
   const words = L.words || [], need = Math.ceil(words.length * 0.8), e = L.ev || {}, why = [];
   const has = function (k) { return (e[k] || []).filter(function (w) { return words.indexOf(w) >= 0; }).length; };
   [['quiz', '呪文の書（穴うめ）で正解'], ['pron', '詠唱（発音）'], ['write', '刻印（書く練習）'], ['test', '試練（書きのテスト）']].forEach(function (x) {
@@ -899,9 +904,31 @@ function checkLesson_(p, who, n, L) {
   });
   const steps = [1, 2, 3, 4].filter(function (k) { return !(L.steps || {})[k]; });
   if (steps.length) why.push('ステップ' + steps.join('・') + 'を終えた記録がない');
+  return why;
+}
+function checkLesson_(p, who, n, L) {
+  const words = L.words || [];
   const sec = Math.round((Date.now() - (L.startedAt || Date.now())) / 1000), minSec = words.length * 8;
-  if (sec < minSec) why.push('始めてから ' + sec + '秒で完了（' + words.length + '語なら ふつうは10分以上）');
-  if (why.length) { L.flag = why; suspect_(who, 'レッスン' + n + 'の完了', why.join('\n')); }
+  const gaps = lessonGaps_(L);
+  if (sec < minSec) {
+    const why = ['始めてから ' + sec + '秒で完了（' + words.length + '語なら ふつうは10分以上）'].concat(gaps);
+    L.flag = why; suspect_(who, 'レッスン' + n + 'の完了', why.join('\n'));
+  } else if (gaps.length) {
+    L.recheck = Date.now(); // あとで確かめ直す（recheckLessons_）
+  }
+}
+// 確かめ直し待ちのレッスン：記録が足りたら何もしない。30分たっても足りなければ知らせる
+function recheckLessons_(p, who) {
+  Object.keys(p.lessons || {}).forEach(function (k) {
+    const L = p.lessons[k];
+    if (!L || !L.recheck) return;
+    const gaps = lessonGaps_(L);
+    if (!gaps.length) { delete L.recheck; return; }
+    if (Date.now() - L.recheck < RECHECK_MIN * 60000) return;
+    delete L.recheck;
+    L.flag = gaps;
+    suspect_(who, 'レッスン' + k + 'の完了', gaps.join('\n') + '\n（完了から' + RECHECK_MIN + '分たっても、記録が届いていない）');
+  });
 }
 // テストの結果：出題した単語だけを、1回ずつ数える（ほかの単語・2回目は数えない。足りない単語は不正解）
 function checkResults_(who, name, pending, results) {
