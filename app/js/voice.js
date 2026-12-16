@@ -140,6 +140,7 @@ const Voice = (() => {
   // 近い音（そろったとみなす組）。r と l、b と v は入れない（区別して見る）
   const NEAR = [['S', 'Z', 'TH'], ['Z', 'DH'], ['T', 'D', 'DH'], ['CH', 'T'], ['JH', 'D'], ['K', 'G'], ['P', 'B'], ['F', 'HH'], ['SH', 'ZH', 'CH', 'JH'], ['M', 'N', 'NG'], ['W', 'UW'], ['Y', 'IY'],
     ['IY', 'IH', 'EY'], ['EH', 'AE', 'AH', 'EY'], ['AA', 'AO', 'AH', 'OW'], ['UW', 'UH', 'OW'], ['ER', 'AH', 'R', 'AA'], ['AA', 'OW', 'AO'], ['AY', 'AA', 'AE'], ['AW', 'AA', 'OW'], ['OY', 'AO']];
+  const WEAK = new Set(['F', 'V', 'TH', 'DH', 'HH']); // 弱くて AIが聞き落としやすい子音
   const VOWEL = new Set(['AA', 'AE', 'AH', 'AO', 'AW', 'AY', 'EH', 'ER', 'EY', 'IH', 'IY', 'OW', 'OY', 'UH', 'UW']);
   // そろい方の点：同じ音・近い音は1点。近くない母音どうしは0.5点（日本語なまりの母音の違いで落としすぎないため）
   const nearScore = (a, b) => (a === b || NEAR.some((g) => g.includes(a) && g.includes(b)) ? 1 : (VOWEL.has(a) && VOWEL.has(b) ? 0.5 : 0));
@@ -188,7 +189,11 @@ const Voice = (() => {
     const swap = known || mode === 'loose';
     const rate = res.heard ? matchRate(ph.map((p) => p.ph), res.heard, swap) : 1;
     const tc = ph.map((p) => p.ph).filter((x) => !VOWEL.has(x)), hc = (res.heard || []).filter((x) => !VOWEL.has(x));
-    const cons = res.heard && tc.length ? matchRate(tc, hc, swap) : 1;
+    // 子音が「聞き取りにくい音」だけの短い語（fail＝f・ei・l：暗い L を除くと f だけ）は、AIが子音を聞き落としやすい。
+    // 子音の割合は見ず、母音の並び（rate）と、それぞれの音の当てはまり（badN）で決める
+    const coreCons = core(ph.map((p) => p.ph)).filter((x) => !VOWEL.has(x));
+    const weakOnly = coreCons.length <= 1 && coreCons.every((x) => WEAK.has(x));
+    const cons = res.heard && tc.length && !weakOnly ? matchRate(tc, hc, swap) : 1;
     const low = !!res.lowSignal && (RULE.lowSignalFails || badN > 0) && rate < Math.min(1, RULE.matchMin + 0.2); // 聞き取れた音が少なく、そろってもいないとき
     if (badN > allow || low || rate < RULE.matchMin || cons < RULE.consMin) reasons.push({ type: 'word' });
     if (mode !== 'loose') {
