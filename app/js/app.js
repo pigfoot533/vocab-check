@@ -48,6 +48,14 @@ const App = (() => {
     window.scrollTo(0, 0);
   }
 
+  // 似た意味の単語の表（dict/confusable.json。tools/make-confusable.py で作る）
+  //  x：4択で いっしょに出さない単語、two：同じ最初の文字で書ける別解（書きのテストで2文字目も見せる）
+  let CONF = {};
+  fetch('dict/confusable.json').then((r) => (r.ok ? r.json() : {})).then((j) => { CONF = j || {}; }).catch(() => {});
+  const confusable = (w) => new Set(((CONF[w] && CONF[w].x) || []).concat(((CONF[w] && CONF[w].two) || [])));
+  // 書きのテストで最初に見せる文字（別解があるときは2文字）
+  const givenOf = (w) => (CONF[w] && CONF[w].two && w.length > 2 && /[a-z]/i.test(w[1]) ? w.slice(0, 2) : w[0]);
+
   // ---------- 起動 ----------
   async function start() {
     setupUpdates();
@@ -687,7 +695,7 @@ const App = (() => {
       const q = queue[0];
       // 選択肢：同じ品詞の単語を優先し、例文の形（過去形・複数形など）にそろえる
       const info = (w) => S.words[w] || { meaning: '', ex: [] };
-      const choices = shuffle(Inflect.choices(q, Inflect.pickOthers(q, words, info, 3), info));
+      const choices = shuffle(Inflect.choices(q, Inflect.pickOthers(q, words, info, 3, Math.random, confusable(q.w)), info)); // 似た意味の単語は出さない（正解が2つにならないように）
       const rightText = choices.find((c) => c.w === q.w).text;
       const shown = rightText.toLowerCase() === q.w.toLowerCase() ? esc(q.w) : `${esc(rightText)}（${esc(q.w)}）`;
       const t0 = Date.now(); let hintUsed = 0, answered = false; // hintUsed：0＝なし、1＝穴あきの和訳、2＝穴のない和訳
@@ -1183,6 +1191,7 @@ const App = (() => {
     const ask = () => {
       if (qi >= opt.words.length) return opt.done(results);
       const w = opt.words[qi], limit = 15 + 3 * w.length;
+      const given = givenOf(w); // 似た意味で 同じ最初の文字の 別の単語がある単語は、2文字目も見せる
       let left = limit, done = false, wentAway = false, picking = false, typing = false, ttimer = null, triedRead = false;
       main().innerHTML = opt.top(qi, opt.words.length, results) + `
         <section class="parch" style="text-align:center">
@@ -1191,13 +1200,14 @@ const App = (() => {
           <div class="fuse">⏳<span class="line"><div id="tb"></div></span><span id="sec">のこり ${limit}秒</span></div>
           <div id="boxes"></div>
           ${TOOLS}
+          ${given.length > 1 ? '<p class="small muted">💡 似た意味の 別の単語と まぎれないよう、2文字目も きざんである</p>' : ''}
           <p class="small muted">使わない マスは 空けておこう。${/[^a-z]/i.test(w) ? '2語以上の ことばは、語と語の 間を 1マス 空けよう。' : ''}</p>
           <button class="gbtn" id="ans">⚔️ きざむ（答える）</button>
           <div id="pick"></div>
         </section>
         <div class="rpg" id="res">${opt.footer(results)}<span class="tri">▼</span></div>`;
       bindHeader();
-      const boxes = new HW.Boxes($('#boxes'), { count: boxCount, prefilled: w[0] });
+      const boxes = new HW.Boxes($('#boxes'), { count: boxCount, prefilled: w[0], fixed: given.length > 1 ? { 1: given[1] } : {} });
       const away = () => { if (document.hidden && !done && !leaveOk()) wentAway = true; };
       document.addEventListener('visibilitychange', away);
       const timer = setInterval(() => {
@@ -1215,20 +1225,20 @@ const App = (() => {
         if (typing || done) return;
         typing = true; clearInterval(timer); boxes.opt.disabled = true; setEr(false);
         $('#ans').style.display = 'none'; $('.hw-tools').style.display = 'none';
-        typed = w[0];
+        typed = given;
         const limitT = 10 + 2 * w.length; let tleft = limitT;
         const KR = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
         $('#pick').innerHTML = `<p class="pickq">⌨️ 時間切れ！ 字が うまく 読み取られなかったなら、打ちこんで 答えよう</p>
-          <p class="small muted">のこり <b id="tsec">${limitT}</b>秒 ｜ 最初の文字は 入っている</p>
+          <p class="small muted">のこり <b id="tsec">${limitT}</b>秒 ｜ ${given.length > 1 ? '最初の2文字' : '最初の文字'}は 入っている</p>
           <div class="typed" id="typed"></div>
           <div class="kbd">${KR.map((r) => `<div class="kr">${r.split('').map((c) => `<button class="key" data-c="${c}">${c}</button>`).join('')}</div>`).join('')}
             <div class="kr"><button class="key wide" data-c="BS">⌫ 1文字 消す</button><button class="gbtn" id="tok">⚔️ 答える</button></div></div>`;
         const show = () => { $('#typed').innerHTML = `<span>${esc(typed)}</span><span class="caret"></span>`; };
-        const press = (c) => { if (done) return; if (c === 'BS') { if (typed.length > 1) typed = typed.slice(0, -1); } else if (typed.length < 30) typed += c; show(); };
+        const press = (c) => { if (done) return; if (c === 'BS') { if (typed.length > given.length) typed = typed.slice(0, -1); } else if (typed.length < 30) typed += c; show(); };
         $('#pick').querySelectorAll('.key').forEach((b) => { b.onclick = () => press(b.dataset.c); });
         onKey = (e) => { if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return; if (/^[a-z]$/i.test(e.key)) { e.preventDefault(); press(e.key.toLowerCase()); } else if (e.key === 'Backspace') { e.preventDefault(); press('BS'); } else if (e.key === 'Enter') { e.preventDefault(); $('#tok').click(); } };
         document.addEventListener('keydown', onKey);
-        $('#tok').onclick = () => { if (typed.length > 1) finish(false, typed, [], true); };
+        $('#tok').onclick = () => { if (typed.length > given.length) finish(false, typed, [], true); };
         show();
         ttimer = setInterval(() => {
           tleft -= 0.25; const el = $('#tsec'); if (el) el.textContent = Math.max(0, Math.ceil(tleft)); const sc = $('#sec'); if (sc) sc.textContent = `のこり ${Math.max(0, Math.ceil(tleft))}秒`;

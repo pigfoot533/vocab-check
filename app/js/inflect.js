@@ -172,15 +172,18 @@ const Inflect = (() => {
     return list;
   }
   // ほかの選択肢を選ぶ：同じ品詞（複数形なら数えられる名詞）を優先する
-  function pickOthers(q, pool, info, n = 3, rnd = Math.random) {
+  // avoid：出さない単語（正解と似た意味で、空らんに入ってしまうもの）。足りないときだけ使う
+  function pickOthers(q, pool, info, n = 3, rnd = Math.random, avoid = new Set()) {
     const qi = info(q.w);
     const form = q.ex && !q.ex.noEx ? formOf(q.w, q.ex.blank) : 'base';
     const qp = VERB_FORMS.indexOf(form) >= 0 ? 'verb' : pos(q.w, qi.meaning);
     const sh = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    const cand = sh(pool.filter((x) => x !== q.w));
+    const all = sh(pool.filter((x) => x !== q.w));
+    const cand = all.filter((x) => !avoid.has(x));
     const good = cand.filter((o) => { const oi = info(o); return pos(o, oi.meaning) === qp && !(qp === 'noun' && form === 's' && !countable(o, oi.ex)); });
     const out = good.slice(0, n);
     cand.forEach((o) => { if (out.length < n && !out.includes(o)) out.push(o); });
+    all.forEach((o) => { if (out.length < n && !out.includes(o)) out.push(o); }); // 単語が少なくて足りないときだけ
     return out;
   }
   return { pos, formOf, apply, choices, pickOthers, countable, plural, past, pp, ingForm, sForm };
