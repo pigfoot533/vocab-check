@@ -509,7 +509,7 @@ const App = (() => {
           <section class="parch setting"><h2>📜 勇者の手引き</h2><p class="small">このアプリの 使いかたと、ゴールド・ガチャの しくみ</p><button class="btn" id="guide">▶ 見る</button></section>
           <section class="parch setting"><h2>アカウント</h2><p>${esc(S.email)}</p><button class="btn" id="logout">ログアウト</button></section>
           <section class="parch setting"><h2>アプリの版</h2><p>いまの版：<b id="ver">…</b></p><p class="small">古い版のままのときは、下の ボタンを おしてください（Wi-Fi で）。途中の レッスンは 消えません。</p><button class="btn" id="upd">✨ 最新の版にする</button> <button class="btn" id="updHelp">❓ アップデートの しかた</button></section>
-          ${cached ? '<section class="parch setting"><h2>発音判定のAI</h2><p>✅ この端末に保存ずみ</p></section>' : '<div id="aiPrep"></div>'}
+          ${cached ? '<div id="aiPrep"><section class="parch setting"><h2>発音判定のAI</h2><p>✅ この端末に保存ずみ</p><p class="small">発音の判定で エラーが 出つづけるときは、AIを 入れ直すと なおることが あります（Wi-Fi で、約116MB）。</p><button class="btn" id="aiRe">🔁 AIを もう一度 ダウンロードする</button></section></div>' : '<div id="aiPrep"></div>'}
           <section class="parch setting"><h2>✍️ 手書きの調整</h2><p class="small">a〜z の どの文字でも、正しく読まれないときは、ここで あなたの字を 覚えさせよう。</p><p>この端末で覚えた、あなたの字の手本：${HW.personalCount()}文字分</p><button class="btn" id="hwtune">✍️ 手書きを調整する</button> <button class="btn" id="forget">学習データを 全部消す</button></section>
           ${S.config && (S.config.allowSkip || S.config.tryAnytime) ? '<section class="parch setting"><h2>試作品用</h2><p class="small">進み具合をすべて消して、レッスン1からやり直します。</p><button class="btn danger" id="reset">進み具合をリセット</button></section>' : ''}
         </div>
@@ -527,6 +527,14 @@ const App = (() => {
     $('#forget').onclick = () => { if (confirm('手書きの学習データを消しますか？')) { HW.forget(); showSettings(); } };
     $('#hwtune').onclick = () => showHwTune();
     fillAiPrep($('#aiPrep'), showSettings);
+    if ($('#aiRe')) $('#aiRe').onclick = async () => {
+      if (!confirm('発音判定のAIを 消して、もう一度 ダウンロードしますか？\n（Wi-Fi で 行ってください。約116MB）')) return;
+      $('#aiRe').disabled = true;
+      try { await PronJudge.redo(); } catch { /* 消せなくても ダウンロードの画面へ */ }
+      const el = $('#aiPrep'); if (!el) return;
+      el.innerHTML = '';
+      fillAiPrep(el, showSettings);
+    };
     if ($('#reset')) $('#reset').onclick = async () => {
       if (!confirm('本当に進み具合をリセットしますか？（試作品用）')) return;
       showLoading('リセットしています…');

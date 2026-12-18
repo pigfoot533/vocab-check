@@ -27,13 +27,18 @@ const PronJudge = (() => {
   // メモリ不足などで準備に失敗したか（同じワーカーでは もう直らない失敗）
   const fatal = (e) => /memory|backend|wasm|abort|out of|RangeError|判定の準備に失敗/i.test(String(e && e.message || e));
   const friendly = (e) => {
-    const x = new Error('発音の判定の 準備が できませんでした（iPad の メモリが 足りないようです）。ほかの アプリを とじてから、この アプリを ひらき直すと なおることが あります。');
+    const x = new Error('発音の判定の 準備が できませんでした（iPad の メモリが 足りないようです）。ほかの アプリを とじてから、この アプリを ひらき直すと なおることが あります。なおらないときは「設定」の「AIを もう一度 ダウンロードする」も ためしてください。');
     x.raw = String(e && e.message || e); x.judgeError = true; return x;
   };
   const call = (type, data, onProgress) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject, onProgress }); w().postMessage({ id, type, data }); });
   const supported = () => typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && typeof caches !== 'undefined';
   const isCached = () => (supported() ? call('cached') : Promise.resolve(false));
   const clear = () => call('clear');
+  // AIを入れ直す：保存したAIを消し、判定のしくみ（ワーカー）も止めてメモリを返す。次に使うとき、もう一度ダウンロードする
+  async function redo() {
+    try { await clear(); } finally { reset(); }
+    try { const ks = await caches.keys(); await Promise.all(ks.filter((k) => k.startsWith('tango-note-model-')).map((k) => caches.delete(k))); } catch { /* なし */ }
+  }
   async function judge(pcm, word, onProgress) {
     if (!word.phon || !word.phon.phones || !word.phon.phones.length) throw new Error('この単語には発音のデータ（音素の並び）がないため判定できません。単語の編集で発音を辞書から入れ直してください。');
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* なし */ }
@@ -192,5 +197,5 @@ const PronJudge = (() => {
       return false;
     }
   }
-  return { MODEL_MB, MODEL_NAME, ADVICE_REQUEST, supported, isCached, judge, clear, render, summary, adviceRequest, adviceHtml, copyAdvice };
+  return { MODEL_MB, MODEL_NAME, ADVICE_REQUEST, supported, isCached, judge, clear, redo, reset, render, summary, adviceRequest, adviceHtml, copyAdvice };
 })();
