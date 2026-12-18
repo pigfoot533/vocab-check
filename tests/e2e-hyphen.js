@@ -1,0 +1,23 @@
+// 書きのテスト：ハイフンのある単語（AI-equipped）は、ハイフンのマスが きざんである。書く練習のマスにもハイフンが出る
+const { chromium } = require('playwright');
+const API = 'http://localhost:8791', APP = 'http://localhost:8792/app/index.html';
+const issues = []; const log = (...a) => console.log(...a);
+(async () => {
+  const b = await chromium.launch(); const c = await b.newContext({ viewport: { width: 1180, height: 820 }, serviceWorkers: 'block' });
+  await c.route('**/app/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `window.APP_CONFIG={GAS_LOGIN_URL:'${API}/login',GAS_API_URL:'${API}/api',DEADLINE:'2027-01-13'};` }));
+  const p = await c.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('dialog', (d) => d.accept());
+  await fetch(API + '/course?v=' + encodeURIComponent('アドバンスド'));
+  await p.goto(APP); await p.click('#login'); await p.waitForSelector('#go');
+  await p.click('#go'); await p.waitForSelector('.choice', { timeout: 15000 });
+  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('app-lesson-state')); s.step = 4; s.test = { round: 1, list: ['AI-equipped', 'so-called'] }; localStorage.setItem('app-lesson-state', JSON.stringify(s)); });
+  await p.goto(APP); await p.waitForSelector('#go'); await p.click('#go'); await p.waitForSelector('#ans');
+  await p.waitForTimeout(300);
+  const cells = await p.$$eval('.hw-cell', (x) => x.map((e) => (e.classList.contains('fixed') ? 'F' : '_')).join(''));
+  log('マス（F＝きざんである）:', cells); if (!cells.startsWith('F_F')) issues.push('テストでハイフンのマスが きざまれていない');
+  const note = (await p.$('text=記号（ハイフンなど）は きざんである')) ? 'あり' : 'なし'; log('説明:', note); if (note !== 'あり') issues.push('説明が出ない');
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+  // 書く練習と同じマス（ハイフンを fixed にしたもの）にハイフンが描かれているか：マスの真ん中に黒っぽい点があるか
+  const drawn = await p.evaluate(() => { const cv = document.querySelectorAll('.hw-cell canvas')[2]; const g = cv.getContext('2d'); const d = g.getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 120) n++; return n; });
+  log('ハイフンのマスの描かれた点:', drawn); if (drawn < 10) issues.push('ハイフンが描かれていない');
+  log('ISSUES:', issues.length ? issues.join(' | ') : 'なし'); log('ERRORS:', errs.length ? errs.join(' | ') : 'なし'); await b.close();
+})();

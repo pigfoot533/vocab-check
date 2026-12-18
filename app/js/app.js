@@ -1201,13 +1201,15 @@ const App = (() => {
           <div id="boxes"></div>
           ${TOOLS}
           ${given.length > 1 ? '<p class="small muted">💡 似た意味の 別の単語と まぎれないよう、2文字目も きざんである</p>' : ''}
-          <p class="small muted">使わない マスは 空けておこう。${/[^a-z]/i.test(w) ? '2語以上の ことばは、語と語の 間を 1マス 空けよう。' : ''}</p>
+          <p class="small muted">使わない マスは 空けておこう。${/ /.test(w) ? '2語以上の ことばは、語と語の 間を 1マス 空けよう。' : ''}${/[-']/.test(w) ? '記号（ハイフンなど）は きざんである。' : ''}</p>
           <button class="gbtn" id="ans">⚔️ きざむ（答える）</button>
           <div id="pick"></div>
         </section>
         <div class="rpg" id="res">${opt.footer(results)}<span class="tri">▼</span></div>`;
       bindHeader();
-      const boxes = new HW.Boxes($('#boxes'), { count: boxCount, prefilled: w[0], fixed: given.length > 1 ? { 1: given[1] } : {} });
+      const tfixed = given.length > 1 ? { 1: given[1] } : {};
+      w.split('').forEach((ch, k) => { if (k > 0 && ch !== ' ' && !/[a-z]/i.test(ch)) tfixed[k] = ch; }); // ハイフン・アポストロフィは きざんである
+      const boxes = new HW.Boxes($('#boxes'), { count: boxCount, prefilled: w[0], fixed: tfixed });
       const away = () => { if (document.hidden && !done && !leaveOk()) wentAway = true; };
       document.addEventListener('visibilitychange', away);
       const timer = setInterval(() => {

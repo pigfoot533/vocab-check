@@ -97,7 +97,9 @@ const HW = (() => {
     f: [[poly([0.85, 0], [0.15, 0], [0.15, 2]), line(0.15, 1, 0.7, 1)]],
     g: [[arc(0.55, 1, 0.45, 1, -40, -360).concat(line(1.0, 1, 0.6, 1))]],
     h: [[line(0.15, 0, 0.15, 2), line(0.85, 0, 0.85, 2), line(0.15, 1, 0.85, 1)]],
-    i: [[line(0.5, 0, 0.5, 2)], [line(0.5, 0, 0.5, 2), line(0.25, 0, 0.75, 0), line(0.25, 2, 0.75, 2)]],
+    i: [[line(0.5, 0, 0.5, 2)], [line(0.5, 0, 0.5, 2), line(0.25, 0, 0.75, 0), line(0.25, 2, 0.75, 2)],
+      [line(0.1, 0, 0.9, 0), line(0.5, 0, 0.5, 2), line(0.1, 2, 0.9, 2)], // 横線が長い I
+      [line(0.2, 0, 0.8, 0).concat(line(0.8, 0, 0.5, 0), line(0.5, 0, 0.5, 2), line(0.5, 2, 0.2, 2), line(0.2, 2, 0.8, 2))]], // 一筆で書いた I
     j: [[line(0.65, 0, 0.65, 1.6).concat(arc(0.4, 1.6, 0.25, 0.4, 0, 180))]],
     k: [[line(0.15, 0, 0.15, 2), poly([0.85, 0], [0.17, 1.05], [0.85, 2])]],
     l: [[poly([0.2, 0], [0.2, 2], [0.85, 2])]],
@@ -126,7 +128,9 @@ const HW = (() => {
     hMin: 0.2,   // h だと認めるには、これ以上突き出していること（試験：n→h 約1%、h を○ 約100%）
     nMax: 0.3,   // n だと認めるには、これ以下であること（はっきり突き出していたら n にしない）
     // テストの選択肢に正解を入れる目安：どの文字も、正解の文字が候補の pickRank 位以内で、1位との点の差が pickGap 以下
-    pickRank: 6, pickGap: 0.35 };
+    pickRank: 6, pickGap: 0.35,
+    // 大文字の I と Z の区別：真ん中の帯の横の広がり（字の幅に対する割合）が izVert 未満なら縦線（I）、izDiag より大きければ斜め線（Z）
+    izVert: 0.2, izDiag: 0.3, izPen: 0.6 };
   // 左の縦線が、右の部分よりどれだけ上に出ているか（0〜1）。n はほぼ0、h は大きい
   function stemRise(strokes) {
     const pts = strokes.flat();
@@ -309,7 +313,26 @@ const HW = (() => {
       const pen = Math.max(0, Math.abs(h.top - e.top) - TOL) + Math.max(0, Math.abs(h.bot - e.bot) - TOL);
       best[ch] += W * pen;
     });
+    // 大文字の I（上下に横線）と Z は、点の集まりとしては似ている。真ん中の線が縦（I）か斜め（Z）かで分ける
+    const iz = stemSpread(units);
+    if (iz && iz.wide) {
+      if (iz.spread < RULE.izVert && best.z !== undefined) best.z += RULE.izPen;
+      if (iz.spread > RULE.izDiag && best.i !== undefined) best.i += RULE.izPen;
+    }
     return Object.keys(best).map((ch) => ({ ch, score: best[ch] })).sort((a, b) => a.score - b.score);
+  }
+  // 高さの真ん中あたり（3〜7割）にある点の、横の広がり（字の幅に対する割合）
+  function stemSpread(units) {
+    const all = units.flat(); if (all.length < 4) return null;
+    const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, hh = y1 - y0;
+    if (hh < 0.5) return null;
+    const mid = [];
+    units.forEach((st) => { for (let i = 1; i < st.length; i++) { // 線をこまかく分けて、真ん中の帯に入る点を集める
+      for (let k = 0; k <= 4; k++) { const x = st[i - 1][0] + (st[i][0] - st[i - 1][0]) * k / 4, y = st[i - 1][1] + (st[i][1] - st[i - 1][1]) * k / 4; if (y > y0 + 0.3 * hh && y < y0 + 0.7 * hh) mid.push(x); }
+    } });
+    if (!mid.length) return null;
+    return { wide: w > 0.35 * hh, spread: (Math.max(...mid) - Math.min(...mid)) / Math.max(w, 0.01) };
   }
 
   // 正解の文字 exp に見えるか（cands：近い順の一覧）

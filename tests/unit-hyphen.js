@@ -34,5 +34,22 @@ const issues = []; const log = (...a) => console.log(...a);
     log(name, '→', pass(r) ? 'OK' : 'NG', JSON.stringify(r));
     if (!pass(r)) issues.push(name);
   }
+  // 大文字の I（上下の横線が長い・一筆書き・少し傾く）を z と読まない。Z は z のまま
+  const iz = await p.evaluate(() => {
+    const H = eval('HW'), { GUIDE, UNIT, ASPECT } = H;
+    const toBox = (v) => v.map((st) => st.map(([x, y]) => [x * UNIT / ASPECT + 0.1, y * UNIT + GUIDE.top]));
+    const L = (x1, y1, x2, y2) => { const o = []; for (let i = 0; i <= 10; i++) o.push([x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10]); return o; };
+    const sh = {
+      I_wide: ['i', [L(0.1, 0, 0.9, 0), L(0.5, 0, 0.5, 2), L(0.1, 2, 0.9, 2)]],
+      I_wider: ['i', [L(0.0, 0, 1.0, 0.05), L(0.5, 0.05, 0.5, 2), L(0.0, 2, 1.0, 1.95)]],
+      I_slant: ['i', [L(0.1, 0.1, 0.9, 0), L(0.6, 0.05, 0.4, 2), L(0.0, 2, 0.8, 1.95)]],
+      I_one: ['i', [L(0.2, 0, 0.8, 0).concat(L(0.8, 0, 0.5, 0), L(0.5, 0, 0.5, 2), L(0.5, 2, 0.2, 2), L(0.2, 2, 0.8, 2))]],
+      Z: ['z', [L(0.1, 0, 0.9, 0), L(0.9, 0, 0.1, 2), L(0.1, 2, 0.9, 2)]],
+      Z_slant: ['z', [L(0.15, 0, 0.9, 0), L(0.9, 0, 0.2, 2), L(0.1, 2, 0.95, 2)]],
+      z: ['z', [L(0.1, 1, 0.9, 1), L(0.9, 1, 0.1, 2), L(0.1, 2, 0.9, 2)]],
+    };
+    return Object.keys(sh).map((k) => { const c = H.recognize(toBox(sh[k][1])); return { k, want: sh[k][0], got: c[0].ch, top: c.slice(0, 3).map((x) => x.ch + x.score.toFixed(2)).join(' ') }; });
+  });
+  iz.forEach((r) => { log('I と Z：', r.k, '→', r.got === r.want ? 'OK' : 'NG', r.top); if (r.got !== r.want) issues.push('I/Z ' + r.k); });
   log('ISSUES:', issues.length ? issues.join(' | ') : 'なし'); log('ERRORS:', errs.length ? errs.join(' | ') : 'なし'); await b.close();
 })();
