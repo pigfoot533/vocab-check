@@ -275,6 +275,14 @@ const HW = (() => {
     const top = Math.min(...big.map((st) => Math.min(...st.map((p) => p[1]))));
     return sts.filter((st) => len(st) >= RULE.minStroke || Math.max(...st.map((p) => p[1])) < top + 0.02);
   }
+  // ハイフン（「-」）に見えるか：横に長い短い線が1本だけで、x の高さのあたりにある
+  function isDash(strokesBox) {
+    const sts = cleanStrokes(strokesBox).filter((st) => st.length);
+    if (sts.length !== 1) return false;
+    const xs = sts[0].map((p) => p[0]), ys = sts[0].map((p) => p[1]);
+    const w = (Math.max(...xs) - Math.min(...xs)) * ASPECT, h = Math.max(...ys) - Math.min(...ys), cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+    return w >= 0.12 && h <= 0.09 && w >= 2.5 * h && cy > GUIDE.x - 0.1 && cy < GUIDE.base;
+  }
   function recognize(strokesBox, opt = {}) {
     const units = boxToUnits(cleanStrokes(strokesBox));
     const pts = toPts(units);
@@ -463,16 +471,20 @@ const HW = (() => {
     }
     // 書いた文字を読む。戻り値：{ text, letters:[{ ch, cands, strokes }] }（空のマスは飛ばす）
     read() {
-      const letters = [];
+      const letters = [], dash = {};
       this.cells.forEach((c, at) => {
         if (c.fixed === ' ') return; // 語と語の間（2語以上の表現）
-        if (c.fixed) { letters.push({ ch: c.fixed, fixed: true, cands: [], at }); return; }
+        if (c.fixed && !/^[a-z]$/i.test(c.fixed)) return; // ハイフン・アポストロフィなど（書かなくてよい記号のマス。比べる文字に入れない）
+        if (c.fixed) { letters.push({ ch: c.fixed.toLowerCase(), fixed: true, cands: [], at }); return; }
         if (!c.strokes.length) return;
+        if (isDash(c.strokes)) { dash[at] = 1; return; } // 書いたハイフン（AI-equipped など）は、記号として比べる文字に入れない
         const cands = recognize(c.strokes);
         letters.push({ ch: cands.length ? cands[0].ch : '?', cands, strokes: c.strokes, at });
       });
       // 文字と文字の間に空いたマスがあれば、語の区切りとして空白を入れる
-      const gapBefore = letters.map((l, k) => k > 0 && l.at - letters[k - 1].at > 1);
+      // （ハイフンなど記号のマスは、空いたマスとして数えない）
+      const sym = (i) => { const f = this.cells[i].fixed; return dash[i] || (f && f !== ' ' && !/^[a-z]$/i.test(f)); };
+      const gapBefore = letters.map((l, k) => { if (k === 0) return false; for (let i = letters[k - 1].at + 1; i < l.at; i++) if (!sym(i)) return true; return false; });
       return { text: letters.map((l, k) => (gapBefore[k] ? ' ' : '') + l.ch).join(''), letters, gapBefore };
     }
     // 単語として正解か（1文字ずつ「正解の字に見えるか」を確かめる）。戻り値：{ ok, text, letters:[{ exp, ch, ok, cands, strokes }] }
@@ -503,8 +515,8 @@ const HW = (() => {
     learnFrom(word) {
       let n = 0;
       this.cells.forEach((c, k) => {
-        const exp = word[k];
-        if (c.fixed || !exp || !c.strokes.length) return;
+        const exp = String(word[k] || '').toLowerCase();
+        if (c.fixed || !/^[a-z]$/.test(exp) || !c.strokes.length) return;
         const cands = recognize(c.strokes, { baseOnly: true });
         const r = cands.findIndex((x) => x.ch === exp);
         if (r === 0 || (r === 1 && cands[1].score <= cands[0].score * 1.1)) { learn(exp, boxToUnits(cleanStrokes(c.strokes))); n++; }
@@ -524,5 +536,5 @@ const HW = (() => {
   Boxes.ERASER = 0.07; // 消しゴムの大きさ（マスの高さに対する半径）
   // 比べるための文字だけの形（空白・ハイフン・アポストロフィなどを除く。nuclear arms → nucleararms）
   const onlyLetters = (w) => String(w || '').toLowerCase().replace(/[^a-z]/g, '');
-  return { letters: onlyLetters, recognize, looksLike, stemRise, cleanStrokes, learn, forget, personalCount, personalOf, Boxes, GUIDE, UNIT, ASPECT, RULE, boxToUnits, _BASE: BASE, _EXTRA: EXTRA, _UPPER: UPPER, _REAL: REAL, _templates: templates };
+  return { letters: onlyLetters, isDash, recognize, looksLike, stemRise, cleanStrokes, learn, forget, personalCount, personalOf, Boxes, GUIDE, UNIT, ASPECT, RULE, boxToUnits, _BASE: BASE, _EXTRA: EXTRA, _UPPER: UPPER, _REAL: REAL, _templates: templates };
 })();
