@@ -722,25 +722,30 @@ const App = (() => {
       const HINT_SEC = 10;
       let left = HINT_SEC, timer = null;
       const ring = () => { const hr = $('#hr'); if (hr) hr.style.background = `conic-gradient(var(--gold2) 0 ${(HINT_SEC - left) / HINT_SEC * 100}%, rgba(0,0,0,.15) 0)`; };
+      // タイマーは、自分の問題のボタンだけを動かす（ほかの問題・画面のボタンを 早く押せるようにしない）
       const countdown = (label) => {
-        left = HINT_SEC; ring();
-        timer = setInterval(() => {
-          left--; const hs = $('#hs'); if (hs) hs.textContent = left; ring();
-          if (left <= 0) { clearInterval(timer); const hb = $('#hintBtn'); if (hb) { hb.disabled = false; hb.innerHTML = label; } }
+        clearInterval(timer); left = HINT_SEC; ring();
+        const hb = $('#hintBtn'), from = Date.now(); let me = null;
+        me = timer = setInterval(() => {
+          if (!hb || !hb.isConnected || answered) { clearInterval(me); return; }
+          left--; const hs = hb.querySelector('#hs'); if (hs) hs.textContent = left; ring();
+          if (left <= 0 && Date.now() - from >= (HINT_SEC - 0.5) * 1000) { clearInterval(me); hb.disabled = false; hb.innerHTML = label; }
         }, 1000);
       };
       countdown('📜 ヒントの巻物を ひらく（和訳）');
       cleanups.push(() => clearInterval(timer));
+      let hintAt = [];
       $('#hintBtn').onclick = () => {
-        hintUsed = 1;
+        if (answered || hintUsed) return;
+        hintUsed = 1; hintAt.push(Date.now() - t0);
         $('#hint').innerHTML = `<p class="ja">💡 ${esc(q.ex.ja)}</p><button class="hintbtn" id="hintBtn" disabled><span class="hring" id="hr"></span>💡 2つめの巻物まで あと <span id="hs">${HINT_SEC}</span> 秒</button>`;
         countdown('📜 2つめの巻物を ひらく（穴のない和訳）');
-        $('#hintBtn').onclick = () => { hintUsed = 2; $('#hint').innerHTML = `<p class="ja">💡 ${esc(q.ex.ja)}</p><p class="ja">📜 ${esc(fullJa(q.ex, q.w))}</p>`; };
+        $('#hintBtn').onclick = () => { if (answered || hintUsed !== 1) return; hintUsed = 2; hintAt.push(Date.now() - t0); $('#hint').innerHTML = `<p class="ja">💡 ${esc(q.ex.ja)}</p><p class="ja">📜 ${esc(fullJa(q.ex, q.w))}</p>`; };
       };
       main().querySelectorAll('.choice').forEach((b) => b.onclick = async () => {
         if (answered) return; answered = true; clearInterval(timer);
         const ok = b.dataset.c === q.w;
-        API.record({ type: 'quiz', lesson: L.n, word: q.w, correct: ok, hint: hintUsed, ms: Date.now() - t0, try: q.tries + 1 });
+        API.record(Object.assign({ type: 'quiz', lesson: L.n, word: q.w, correct: ok, hint: hintUsed, ms: Date.now() - t0, try: q.tries + 1 }, hintAt.length ? { hintAt: hintAt.join(',') } : {}));
         main().querySelectorAll('.choice').forEach((x) => { x.disabled = true; if (x.dataset.c === q.w) x.classList.add('right'); const m = S.words[x.dataset.c] ? S.words[x.dataset.c].meaning : ''; if (m) x.insertAdjacentHTML('beforeend', `<small class="cm">${esc(m)}</small>`); }); // 答えたら、全部の選択肢に意味を出す
         main().querySelector('.runes').classList.add('answered');
         // 解答のときは、穴のない和訳（全訳）を出す。全訳がない単語は、（　　）に意味を入れて出す
