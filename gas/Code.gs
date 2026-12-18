@@ -1124,6 +1124,10 @@ function onOpen() {
       .addItem('「完了扱い」シートを作る', 'makeOfflineSheet')
       .addItem('進捗（クラス順）を作り直す', 'makeClassView')
       .addItem('発音ログを表示（「発音ログ」シートのB1の単語）', 'showPronLog')
+      .addSeparator()
+      .addItem('GitHubの見張りを始める（1時間ごと）', 'startGitHubWatch')
+      .addItem('GitHubの見張り：いまの公開中のアプリを正しいとして覚える', 'trustGitHubNow')
+      .addItem('GitHubの見張りを止める', 'stopGitHubWatch')
       .addToUi();
   } catch (e) { /* メニューを出せないとき（エディタから実行など）は何もしない */ }
 }
@@ -1345,4 +1349,127 @@ function setup() {
     r.setFrozenRows(1); r.setColumnWidth(1, 300); r.setColumnWidth(2, 180);
   }
   Logger.log('準備ができました');
+}
+
+
+// ---------- GitHub の見張り（アプリのコードが、知らないうちに書きかえられていないか） ----------
+// 1時間ごとに、次の2つを確かめて、おかしなところがあればメールで知らせる（「GitHubの見張り」シートにも書く）。
+//  ① GitHub の main に新しい変更（コミット）が入ったか。入ったら一覧をメールで知らせる。
+//     Claude Code で行った変更には、メッセージに「Claude-Session:」が入る。入っていない変更は「要注意」として目立たせる
+//     （先生ご自身が GitHub の画面で直接変えたときも「要注意」になります）。
+//     前に見た変更が一覧から消えたとき（履歴の書きかえ＝強制プッシュの可能性）も知らせる。
+//  ② 公開中のアプリ（GitHub Pages）：
+//     ・config.js の GAS の URL（ログイン用・受け取り用）が、覚えたものと同じか（ちがう＝生徒のログインを別の場所へ向けられた可能性）
+//     ・index.html などに、知らない外部のサイトの読みこみが入っていないか
+// 始めかた：メニュー「単語の冒険」→「GitHubの見張りを始める（1時間ごと）」（初回は、外部への接続などの許可を求められます）。
+const GH = {
+  owner: 'pigfoot533', repo: 'vocab-check', branch: 'main',
+  site: 'https://pigfoot533.github.io/vocab-check/app/',
+  files: ['index.html', 'config.js', 'sw.js', 'js/app.js', 'js/api.js', 'js/pronjudge.js', 'js/pron-worker.js', 'js/model-cache.js', 'js/voice.js'],
+  // アプリが ふだん使う外部のサイト（これ以外が出てきたら知らせる）
+  hosts: ['script.google.com', 'huggingface.co', 'gemini.google.com', 'pigfoot533.github.io', 'www.w3.org'],
+};
+const GH_HEAD = ['見た時刻', '種類', '要注意', 'くわしく', 'リンク'];
+function startGitHubWatch() {
+  stopGitHubWatch();
+  ScriptApp.newTrigger('watchGitHub').timeBased().everyHours(1).create();
+  const r = watchGitHub(true);
+  const msg = 'GitHubの見張りを始めました（1時間ごと）。\n' + r.note;
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { Logger.log(msg); }
+}
+function stopGitHubWatch() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'watchGitHub') ScriptApp.deleteTrigger(t); });
+}
+// いまの公開中のアプリ（config.js の URL・外部サイト）を正しいとして覚えなおす（先生が自分で URL を変えたあとなど）
+function trustGitHubNow() {
+  const props = PropertiesService.getScriptProperties();
+  ['gh_config', 'gh_hosts'].forEach(function (k) { props.setProperty(k, ''); });
+  const r = watchGitHub(true);
+  try { SpreadsheetApp.getUi().alert('いまの公開中のアプリを覚えました。\n' + r.note); } catch (e) { Logger.log(r.note); }
+}
+function ghFetch_(url) {
+  const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'Cache-Control': 'no-cache' } });
+  return { code: res.getResponseCode(), text: res.getContentText('UTF-8') };
+}
+function ghDecode_(s) {
+  return String(s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+}
+// コミットの一覧（新しい順）：[{ sha, title, author, at, msg, url }]
+function ghCommits_(atom) {
+  const out = [];
+  const re = /<entry>([\s\S]*?)<\/entry>/g; let m;
+  while ((m = re.exec(atom))) {
+    const e = m[1], g = function (r) { const x = e.match(r); return x ? x[1].trim() : ''; };
+    const sha = g(/Commit\/([0-9a-f]{7,40})<\/id>/);
+    if (!sha) continue;
+    const msg = ghDecode_(ghDecode_(g(/<content[^>]*>([\s\S]*?)<\/content>/))).replace(/<[^>]+>/g, '').trim();
+    out.push({ sha: sha, title: ghDecode_(g(/<title>([\s\S]*?)<\/title>/)), author: ghDecode_(g(/<name>([\s\S]*?)<\/name>/)), at: g(/<updated>([\s\S]*?)<\/updated>/), msg: msg, url: 'https://github.com/' + GH.owner + '/' + GH.repo + '/commit/' + sha });
+  }
+  return out;
+}
+// 見張り本体（時間のトリガーから呼ばれる）。first：始めたとき（いまの状態を覚えるだけで、変更のメールは送らない）
+function watchGitHub(first) {
+  first = first === true;
+  const props = PropertiesService.getScriptProperties();
+  const found = []; // [種類, 要注意, くわしく, リンク]
+  const notes = [];
+  // ① コミット
+  const feed = ghFetch_('https://github.com/' + GH.owner + '/' + GH.repo + '/commits/' + GH.branch + '.atom');
+  if (feed.code !== 200) found.push(['GitHubを見られない', '要注意', 'コミットの一覧を読めませんでした（' + feed.code + '）。リポジトリが消された・名前が変わった・非公開にされた可能性があります。GitHub が一時的に混んでいるだけのこともあります。', 'https://github.com/' + GH.owner + '/' + GH.repo]);
+  else {
+    const list = ghCommits_(feed.text), last = props.getProperty('gh_last') || '';
+    if (list.length) {
+      if (!last || first) notes.push('いまの最新の変更：' + list[0].title + '（' + list[0].sha.slice(0, 7) + '）');
+      else if (list[0].sha !== last) {
+        let k = -1; for (let i = 0; i < list.length; i++) if (list[i].sha === last) { k = i; break; }
+        const fresh = k < 0 ? list : list.slice(0, k);
+        if (k < 0) found.push(['履歴の書きかえ？', '要注意', '前に見た変更（' + last.slice(0, 7) + '）が、いまの一覧にありません。履歴を書きかえる強制プッシュか、一度に20件以上の変更があった可能性があります。', 'https://github.com/' + GH.owner + '/' + GH.repo + '/commits/' + GH.branch]);
+        fresh.slice().reverse().forEach(function (c) {
+          const ok = /Claude-Session:\s*https:\/\/claude\.ai\/code\//.test(c.msg);
+          found.push(['新しい変更', ok ? '' : '要注意', Utilities.formatDate(new Date(c.at), TZ, 'M/d HH:mm') + '　' + c.title + '　（書いた人：' + c.author + '）' + (ok ? '' : '\n　→ Claude Code の変更の印（Claude-Session）がありません。先生ご自身の変更でなければ、すぐ確かめてください。'), c.url]);
+        });
+      }
+      props.setProperty('gh_last', list[0].sha);
+    }
+  }
+  // ② 公開中のアプリ
+  const site = {};
+  GH.files.forEach(function (f) { try { site[f] = ghFetch_(GH.site + f); } catch (e) { site[f] = { code: 0, text: '' }; } });
+  const cfg = site['config.js'];
+  if (!cfg || cfg.code !== 200) found.push(['公開中のアプリを見られない', '要注意', 'config.js を読めませんでした（' + (cfg ? cfg.code : 0) + '）。GitHub Pages が止められた可能性があります。', GH.site]);
+  else {
+    const urls = (cfg.text.match(/GAS_(?:LOGIN|API)_URL\s*:\s*['"][^'"]*['"]/g) || []).join('\n');
+    const known = props.getProperty('gh_config');
+    if (!known) { props.setProperty('gh_config', urls); notes.push('config.js の GAS の URL を覚えました：\n' + urls); }
+    else if (known !== urls) found.push(['ログイン先の書きかえ', '要注意', 'config.js の GAS の URL が変わりました。生徒のログインや記録が、別の場所へ送られる可能性があります。\n前：\n' + known + '\nいま：\n' + urls + '\n（先生がデプロイを作り直して URL を変えたのなら、メニュー「いまの公開中のアプリを正しいとして覚える」を押してください）', GH.site + 'config.js']);
+  }
+  const hosts = {};
+  GH.files.forEach(function (f) {
+    const t = site[f] && site[f].code === 200 ? site[f].text : '';
+    (t.match(/https?:\/\/[a-zA-Z0-9.-]+/g) || []).forEach(function (u) { const h = u.replace(/^https?:\/\//, '').toLowerCase(); if (GH.hosts.indexOf(h) < 0) hosts[h] = (hosts[h] || []).concat(f); });
+  });
+  // 覚えている外部サイト（まだ覚えていなければ、いまのものを覚えるだけ）
+  let knownH = null; try { knownH = JSON.parse(props.getProperty('gh_hosts') || 'null'); } catch (e) { knownH = null; }
+  if (!Array.isArray(knownH)) { props.setProperty('gh_hosts', JSON.stringify(Object.keys(hosts).sort())); knownH = Object.keys(hosts); }
+  const newer = Object.keys(hosts).filter(function (h) { return knownH.indexOf(h) < 0; });
+  if (newer.length) {
+    found.push(['知らない外部サイト', '要注意', '公開中のアプリに、ふだん使わない外部のサイトが入りました：\n' + newer.map(function (h) { return '　' + h + '（' + hosts[h].join('、') + '）'; }).join('\n') + '\n生徒の情報を外へ送るしかけの可能性があります。心当たりがなければ、すぐ確かめてください。（先生が頼んだ変更なら、メニュー「いまの公開中のアプリを正しいとして覚える」を押してください）', GH.site]);
+    props.setProperty('gh_hosts', JSON.stringify(knownH.concat(newer).sort())); // 同じことで何度も知らせない
+  }
+  // 書く・知らせる
+  const now = new Date();
+  const sh = sheet_('GitHubの見張り', GH_HEAD);
+  if (first) sh.appendRow([now, '見張りを始めた', '', notes.join('\n'), 'https://github.com/' + GH.owner + '/' + GH.repo]);
+  found.forEach(function (f) { sh.appendRow([now, f[0], f[1], f[2], f[3]]); });
+  if (found.length) {
+    const bad = found.filter(function (f) { return f[1]; }).length;
+    const to = config_().alertTo || Session.getEffectiveUser().getEmail();
+    if (to && !/^(なし|no|off)$/i.test(to)) MailApp.sendEmail(to,
+      '【単語の冒険】GitHub' + (bad ? '：要注意 ' + bad + '件' : 'に変更がありました（' + found.length + '件）'),
+      'アプリのコードが入っている GitHub（' + GH.owner + '/' + GH.repo + '）と、公開中のアプリを見張っています。\n\n' +
+      found.map(function (f) { return (f[1] ? '⚠️【要注意】' : '・') + f[0] + '\n' + f[2] + '\n' + f[3]; }).join('\n\n') +
+      '\n\n※ 心当たりのない変更があったら：GitHub にログインして、パスワードの変更・2段階認証の確認・「Settings → Security log」で身に覚えのない操作がないかを見てください。' +
+      '\n※ 一覧は、スプレッドシートの「GitHubの見張り」シートにあります。');
+  }
+  return { found: found, note: notes.join('\n') + (found.length ? '\n見つかったこと：' + found.length + '件（メールを送りました）' : '\nおかしなところは ありませんでした。') };
 }
