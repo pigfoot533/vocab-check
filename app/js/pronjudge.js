@@ -14,10 +14,22 @@ const PronJudge = (() => {
         pending.delete(e.data.id);
         e.data.error ? p.reject(new Error(e.data.error)) : p.resolve(e.data.result);
       };
-      worker.onerror = (e) => { for (const p of pending.values()) p.reject(new Error(`判定の準備に失敗しました（${e.message || '不明なエラー'}）。`)); pending.clear(); worker = null; };
+      worker.onerror = (e) => { const ps = [...pending.values()]; pending.clear(); try { worker.terminate(); } catch { /* なし */ } worker = null; ps.forEach((p) => p.reject(new Error(`判定の準備に失敗しました（${e.message || '不明なエラー'}）。`))); };
     }
     return worker;
   }
+  // 判定の部品をすっかり片づける（ワーカーを止めると、使っていたメモリがすべて返る）
+  function reset() {
+    if (worker) { try { worker.terminate(); } catch { /* なし */ } }
+    worker = null;
+    for (const p of pending.values()) p.reject(new Error('判定を やり直します。')); pending.clear();
+  }
+  // メモリ不足などで準備に失敗したか（同じワーカーでは もう直らない失敗）
+  const fatal = (e) => /memory|backend|wasm|abort|out of|RangeError|判定の準備に失敗/i.test(String(e && e.message || e));
+  const friendly = (e) => {
+    const x = new Error('発音の判定の 準備が できませんでした（iPad の メモリが 足りないようです）。ほかの アプリを とじてから、この アプリを ひらき直すと なおることが あります。');
+    x.raw = String(e && e.message || e); x.judgeError = true; return x;
+  };
   const call = (type, data, onProgress) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject, onProgress }); w().postMessage({ id, type, data }); });
   const supported = () => typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && typeof caches !== 'undefined';
   const isCached = () => (supported() ? call('cached') : Promise.resolve(false));
@@ -25,7 +37,12 @@ const PronJudge = (() => {
   async function judge(pcm, word, onProgress) {
     if (!word.phon || !word.phon.phones || !word.phon.phones.length) throw new Error('この単語には発音のデータ（音素の並び）がないため判定できません。単語の編集で発音を辞書から入れ直してください。');
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* なし */ }
-    return call('judge', { pcm, phon: word.phon, stress: word.stress }, onProgress);
+    const args = { pcm, phon: word.phon, stress: word.stress };
+    try { return await call('judge', args, onProgress); } catch (e) {
+      if (!fatal(e)) throw e;
+      reset(); // 新しいワーカーで、もう1回だけ ためす
+      try { return await call('judge', args, onProgress); } catch (e2) { reset(); throw fatal(e2) ? friendly(e2) : e2; }
+    }
   }
 
   // ===== 表示 =====

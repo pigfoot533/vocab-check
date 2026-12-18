@@ -1016,6 +1016,11 @@ const App = (() => {
       bindHeader();
       const dots = () => { $('#dots').innerHTML = Array.from({ length: NEED }, (_, k) => k).map((k) => `<span class="${k < passes ? 'on' : ''}">⭐</span>`).join(''); };
       $('#listen').onclick = () => { Rec.audioCtx(); Voice.speak(w); };
+      const showSkip = () => {
+        if ($('#skipBtn')) return;
+        $('#skip').innerHTML = '<p class="small muted">3回 ためしても 合格できなかったら、先に 進んでよいぞ。</p><button class="btn" id="skipBtn">この単語は 次へ進む ▶</button>';
+        $('#skipBtn').onclick = () => { API.record({ type: 'pron', lesson: L.n, word: w, tries, skipped: true }); i++; showWord(); };
+      };
       $('#say').onclick = async () => {
         if (busy) return; busy = true; Rec.audioCtx();
         const sayBtn = $('#say'); sayBtn.disabled = true;
@@ -1039,13 +1044,13 @@ const App = (() => {
             await nextButton($('#skip'), i + 1 < list.length ? 'つぎの 単語へ ▶' : 'つぎへ ▶');
             busy = false; i++; return showWord();
           }
-          if (tries - passes >= 3 && !$('#skipBtn')) { // 3回 言っても 合格できないときは、先に進める（もう一度 ためしてもよい）
-            $('#skip').innerHTML = '<p class="small muted">3回 ためしても 合格できなかったら、先に 進んでよいぞ。</p><button class="btn" id="skipBtn">この単語は 次へ進む ▶</button>';
-            $('#skipBtn').onclick = () => { API.record({ type: 'pron', lesson: L.n, word: w, tries, skipped: true }); i++; showWord(); };
-          }
+          if (tries - passes >= 3) showSkip(); // 3回 言っても 合格できないときは、先に進める（もう一度 ためしてもよい）
         } catch (e) {
           if (/マイク/.test(e.message)) { await micBlocked(L, 2, e.message); return showWord(); }
           $('#msg').textContent = e.message;
+          // 判定そのものが動かないとき（メモリ不足など）も、不合格と同じに数える。準備ができないときは、すぐ先に進める
+          tries++; API.record({ type: 'pronTry', lesson: L.n, word: w, detail: { why: '判定エラー', err: String(e.raw || e.message).slice(0, 200) } });
+          if (e.judgeError || tries - passes >= 3) showSkip();
         } finally { busy = false; const b = $('#say'); if (b) b.disabled = false; }
       };
     };
@@ -1123,6 +1128,11 @@ const App = (() => {
         $('#msg').innerHTML = msg + '<span class="tri">▼</span>';
         $('#writeStep').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       };
+      const sayOn = () => { // 3回 言っても 聞き取ってもらえないときは、書くほうへ 進める（もう一度 言ってもよい）
+        if ($('#sayOn') || spoke) return;
+        $('#sayskip').innerHTML = '<p class="small muted">3回 ためしても だめなら、先に 進んでよいぞ。</p><button class="btn small" id="sayOn">✍️ 書くほうへ 進む</button>';
+        $('#sayOn').onclick = () => { if (spoke) return; API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: false, pronSkip: true }); unlock('▶ 声は あとで また 練習しよう。石版に きざむのじゃ。'); };
+      };
       // ① 単語を言う
       $('#say2').onclick = async () => {
         if (busy || spoke) return; busy = true; Rec.audioCtx();
@@ -1139,16 +1149,16 @@ const App = (() => {
             API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: false });
             $('#say2').disabled = false; busy = false;
             // 3回 言っても 聞き取ってもらえないときは、書くほうへ 進める（もう一度 言ってもよい）
-            if (++fails >= 3 && !$('#sayOn')) {
-              $('#sayskip').innerHTML = '<p class="small muted">3回 ためしても だめなら、先に 進んでよいぞ。</p><button class="btn small" id="sayOn">✍️ 書くほうへ 進む</button>';
-              $('#sayOn').onclick = () => { if (spoke) return; API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: false, pronSkip: true }); unlock('▶ 声は あとで また 練習しよう。石版に きざむのじゃ。'); };
-            }
+            if (++fails >= 3) sayOn();
             return;
           }
           unlock(`<span class="ok">⭕ 聞こえたぞ！</span> つぎは 石版に きざむのじゃ。`, '⭕ 言えた！');
         } catch (e) {
           if (/マイク/.test(e.message)) { await micBlocked(L, 3, e.message); return showWord(rep); }
           $('#msg').textContent = e.message; $('#say2').disabled = false;
+          // 判定そのものが動かないとき（メモリ不足など）も、だめだった1回に数える。準備ができないときは、すぐ書くほうへ進める
+          API.record({ type: 'pronTry', lesson: L.n, word: w, detail: { why: '判定エラー', err: String(e.raw || e.message).slice(0, 200), step: 'write' } });
+          if (++fails >= 3 || e.judgeError) sayOn();
         } finally { busy = false; }
       };
       // ② 書いて「きざめた！」

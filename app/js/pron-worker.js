@@ -15,7 +15,7 @@ function load(progress) {
     loading = (async () => {
       const data = await ModelCache.get(MODEL_URL, MODEL_CACHE, MODEL_SIZE, progress, '判定用のデータ');
       progress({ phase: 'prepare' });
-      session = await ort.InferenceSession.create(data, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      session = await ort.InferenceSession.create(data, { executionProviders: ['wasm'], graphOptimizationLevel: 'all', enableCpuMemArena: false, enableMemPattern: false }); // メモリを なるべく使わない設定（iPad でメモリ不足にならないように）
     })().catch((e) => { loading = null; throw e; });
   }
   return loading;
