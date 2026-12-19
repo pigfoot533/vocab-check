@@ -540,6 +540,8 @@ body.another .wb-ex .ja { color: inherit; opacity: .85; }
 .kbd .key { flex: 0 1 54px; min-width: 0; height: 52px; font-family: var(--en); font-size: 24px; text-transform: none; border: 2px solid #6b5232; border-radius: 8px; background: #fff8e6; color: #3b2a14; touch-action: manipulation; }
 .kbd .key:active { background: #ffd98a; }
 .kbd .key.wide { flex: 0 1 180px; font-family: inherit; font-size: 16px; }
+.kbd .key.shift { font-family: inherit; }
+.kbd .key.shift.on { background: #ffd98a; border-color: #b07a1c; }
 .kbd .gbtn { flex: 0 1 200px; }
 /* 「両方」の生徒：世界の切りかえ */
 .worldsw { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }

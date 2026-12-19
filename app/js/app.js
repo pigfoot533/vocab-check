@@ -1256,14 +1256,23 @@ const App = (() => {
         $('#pick').innerHTML = `<p class="pickq">⌨️ 時間切れ！ 字が うまく 読み取られなかったなら、打ちこんで 答えよう</p>
           <p class="small muted">のこり <b id="tsec">${limitT}</b>秒 ｜ ${given.length > 1 ? '最初の2文字' : '最初の文字'}は 入っている</p>
           <div class="typed" id="typed"></div>
-          <div class="kbd">${KR.map((r) => `<div class="kr">${r.split('').map((c) => `<button class="key" data-c="${c}">${c}</button>`).join('')}</div>`).join('')}
-            <div class="kr"><button class="key wide" data-c="BS">⌫ 1文字 消す</button><button class="gbtn" id="tok">⚔️ 答える</button></div></div>`;
+          <div class="kbd">${KR.map((r, k) => `<div class="kr">${k === 2 ? '<button class="key shift" data-c="SHIFT" aria-label="大文字">⇧</button>' : ''}${r.split('').map((c) => `<button class="key" data-c="${c}">${c}</button>`).join('')}${k === 2 ? '<button class="key" data-c="-">-</button>' : ''}</div>`).join('')}
+            <div class="kr"><button class="key wide" data-c=" ">空白</button><button class="key wide" data-c="BS">⌫ 1文字 消す</button><button class="gbtn" id="tok">⚔️ 答える</button></div></div>`;
+        // ⇧：押すと大文字（もう一度 押すと小文字にもどる）。ハイフン・空白も打てる（正解かどうかは、文字だけで比べる）
+        let upper = false;
+        const setUpper = (on) => { upper = on; $('#pick').querySelectorAll('.key').forEach((b) => { const c = b.dataset.c; if (/^[a-z]$/.test(c)) b.textContent = on ? c.toUpperCase() : c; }); const sh = $('#pick .shift'); if (sh) sh.classList.toggle('on', on); };
         const show = () => { $('#typed').innerHTML = `<span>${esc(typed)}</span><span class="caret"></span>`; };
-        const press = (c) => { if (done) return; if (c === 'BS') { if (typed.length > given.length) typed = typed.slice(0, -1); } else if (typed.length < 30) typed += c; show(); };
+        const press = (c) => {
+          if (done) return;
+          if (c === 'SHIFT') return setUpper(!upper);
+          if (c === 'BS') { if (typed.length > given.length) typed = typed.slice(0, -1); } else if (typed.length < 30) typed += /^[a-z]$/.test(c) && upper ? c.toUpperCase() : c;
+          show();
+        };
         $('#pick').querySelectorAll('.key').forEach((b) => { b.onclick = () => press(b.dataset.c); });
-        onKey = (e) => { if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return; if (/^[a-z]$/i.test(e.key)) { e.preventDefault(); press(e.key.toLowerCase()); } else if (e.key === 'Backspace') { e.preventDefault(); press('BS'); } else if (e.key === 'Enter') { e.preventDefault(); $('#tok').click(); } };
+        // 外付けキーボード：大文字（Shift）・ハイフン・空白もそのまま
+        onKey = (e) => { if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return; if (/^[a-z]$/i.test(e.key)) { e.preventDefault(); if (typed.length < 30 && !done) { typed += e.key; show(); } } else if (e.key === '-' || e.key === ' ') { e.preventDefault(); press(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); press('BS'); } else if (e.key === 'Enter') { e.preventDefault(); $('#tok').click(); } };
         document.addEventListener('keydown', onKey);
-        $('#tok').onclick = () => { if (typed.length > given.length) finish(false, typed, [], true); };
+        $('#tok').onclick = () => { if (HW.letters(typed).length > HW.letters(given).length) finish(false, typed.trim(), [], true); };
         show();
         ttimer = setInterval(() => {
           tleft -= 0.25; const el = $('#tsec'); if (el) el.textContent = Math.max(0, Math.ceil(tleft)); const sc = $('#sec'); if (sc) sc.textContent = `のこり ${Math.max(0, Math.ceil(tleft))}秒`;
