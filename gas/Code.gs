@@ -268,6 +268,7 @@ function applyEvents_(p, who, events) {
     if (ev.type === 'skip' && !allowSkip) odd.push('本番では出ない「スキップ」の記録（レッスン' + ev.lesson + '）');
     if (Number(ev.lesson) > 0 && !p.lessons[ev.lesson] && ev.type !== 'time') odd.push('始めていないレッスン' + String(ev.lesson).slice(0, 10) + 'の記録');
     noteEvidence_(p, ev);
+    botEvent_(p, ev);
     const s = w ? (p.stats[w] = p.stats[w] || {}) : null;
     switch (ev.type) {
       case 'quiz': if (s) { s.seen = (s.seen || 0) + 1; if (!ev.correct) s.qWrong = (s.qWrong || 0) + 1; if (ev.hint) s.hint = (s.hint || 0) + 1; } break;
@@ -301,6 +302,8 @@ function finishLesson_(p, who, n, summary) {
     L.skipped = true;
   }
   if (!L.done && !L.skipped && L.watch) checkLesson_(p, who, n, L);
+  if (!L.done && !L.skipped && L.watch) { const bw = botReasons_(L.bot); if (bw.length) { L.flag = (L.flag || []).concat(bw); suspect_(who, 'レッスン' + n + 'の進め方（自動で進めた疑い）', bw.join('\n')); } }
+  delete L.bot; // 数えた記録は、完了したら消す（進捗のセルを大きくしない）
   let gold = 0;
   if (!L.done) { L.done = true; L.doneAt = Date.now(); L.doneDay = today_(); if (!L.skipped) gold = addGold_(p, who, config_().goldClear, 'clear', { lesson: n }); }
   L.summary = summary;
@@ -988,6 +991,98 @@ function recheckLessons_(p, who) {
     suspect_(who, 'レッスン' + k + 'の完了', gaps.join('\n') + '\n（完了から' + RECHECK_MIN + '分たっても、記録が届いていない）');
   });
 }
+// ---------- 自動で進めた疑い（道具で画面を押させる・記録を作って送る） ----------
+// レッスン中の記録の「形」と「速さ」を数えておき、完了のときに確かめる。メニューの「自動で進めた疑いを さがす」でも、学習ログ全体から同じ基準で探す
+//  ① アプリでは作られない形の発音の記録（聞こえた音は「M EY JH ER」のような音の並びだけ。単語そのものや、r/l の取りちがえなのに指摘が空、は出ない）
+//  ② 呪文の書で 0.25秒未満の答えが5問以上（例文を読んで選ぶのは無理な速さ）
+//  ③ 答えた時間・ヒントを開いた時間が「ちょうど○秒」（±0.01秒）にそろう：人なら50回に1回くらい。15回以上のうち6回以上・2割以上
+//  ④ 1つのステップの記録が、単語の数に比べて速すぎる（端末の時刻で、最初の記録から最後の記録まで）
+//     刻印（書く練習）1語8秒・詠唱（発音）1語2秒・試練（書きのテスト）1語2.5秒 より速い
+const BOT_RULE = { fastMs: 250, fastN: 5, roundTol: 10, roundMinN: 15, roundN: 6, roundRate: 0.2, sec: { write: 8, pron: 2, test: 2.5 } };
+// 1件の記録を数える。d：記録の中身（pronTry は detail、それ以外は記録そのもの）、at：端末の時刻（ミリ秒）
+function botNote_(b, type, word, at, d) {
+  d = d || {};
+  if (type === 'quiz') {
+    const ms = Number(d.ms);
+    if (ms >= 0 && ms < BOT_RULE.fastMs) b.fast = (b.fast || 0) + 1;
+    const ts = [ms].concat(String(d.hintAt || '').split(',').map(Number));
+    ts.forEach(function (t) {
+      if (!(t >= 1000)) return;
+      b.tN = (b.tN || 0) + 1;
+      const r = t % 1000; if (r <= BOT_RULE.roundTol || r >= 1000 - BOT_RULE.roundTol) b.tR = (b.tR || 0) + 1;
+    });
+  } else if (type === 'pronTry') {
+    const heard = d.heard, why = String(d.why || ''), codes = d.codes;
+    let bad = '';
+    if (typeof heard === 'string' && heard && !/^[A-Z]{1,2}( [A-Z]{1,2})*$/.test(heard)) bad = '聞こえた音が「' + heard.slice(0, 20) + '」';
+    else if (/[A-Z]+→[A-Z]+/.test(why) && typeof codes === 'string' && !/RL|BV/.test(codes)) bad = '取りちがえ「' + why.slice(0, 20) + '」なのに指摘が空';
+    if (bad) { b.forged = (b.forged || 0) + 1; if (!b.ex) b.ex = String(word || '').slice(0, 30) + '：' + bad; }
+  }
+  if (at > 0 && (type === 'write' || type === 'pron' || type === 'test')) {
+    const s = (b.span = b.span || {}), x = (s[type] = s[type] || { a: at, z: at, w: [] });
+    x.a = Math.min(x.a, at); x.z = Math.max(x.z, at);
+    if (word && x.w.indexOf(word) < 0 && x.w.length < 100) x.w.push(String(word).slice(0, 40));
+  }
+}
+function botReasons_(b) {
+  const why = []; b = b || {};
+  if (b.forged) why.push('アプリでは作られない形の発音の記録が ' + b.forged + '件（' + b.ex + '）');
+  if ((b.fast || 0) >= BOT_RULE.fastN) why.push('呪文の書で 0.25秒未満の答えが ' + b.fast + '問');
+  if ((b.tN || 0) >= BOT_RULE.roundMinN && (b.tR || 0) >= BOT_RULE.roundN && b.tR / b.tN >= BOT_RULE.roundRate)
+    why.push('答えた時間が「ちょうど○秒」にそろったものが ' + b.tR + '/' + b.tN + '回（人なら50回に1回くらい）');
+  const name = { write: '刻印（書く練習）', pron: '詠唱（発音）', test: '試練（書きのテスト）' };
+  ['pron', 'write', 'test'].forEach(function (k) {
+    const x = b.span && b.span[k]; if (!x || x.w.length < 10) return;
+    const sec = Math.round((x.z - x.a) / 1000), min = Math.round((x.w.length - 1) * BOT_RULE.sec[k]);
+    if (sec < min) why.push(name[k] + ' ' + x.w.length + '語の記録が ' + sec + '秒の間に（ふつうは' + min + '秒以上）');
+  });
+  return why;
+}
+// レッスン中の記録を数える（applyEvents_ から）
+function botEvent_(p, ev) {
+  const L = p.lessons[ev.lesson];
+  if (!L || L.done || !L.watch || ev.replay) return;
+  if (['quiz', 'pronTry', 'pron', 'write', 'test'].indexOf(ev.type) < 0) return;
+  botNote_((L.bot = L.bot || {}), ev.type, ev.word, Number(ev.at) || 0, ev.type === 'pronTry' ? ev.detail : ev);
+}
+// メニュー「自動で進めた疑いを さがす」：学習ログ全体から、生徒・レッスンごとに同じ基準で探して「自動の疑い」シートに書く（メールは送らない）
+const BOT_HEAD = ['クラス', '番号', '名前', 'メール', 'レッスン', '最後の記録（端末の時刻）', 'くわしく'];
+function scanBotLog() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const roster = {};
+  const rs = ss.getSheetByName('名簿');
+  if (rs && rs.getLastRow() >= 2) rs.getRange(2, 1, rs.getLastRow() - 1, 4).getValues().forEach(function (r) { roster[String(r[0]).trim().toLowerCase()] = { name: String(r[1]).trim(), cls: String(r[2]).trim(), no: r[3] }; });
+  const log = ss.getSheetByName('学習ログ');
+  const groups = {}, CH = 20000, n = log ? log.getLastRow() - 1 : 0;
+  for (let start = 2; start < n + 2; start += CH) {
+    log.getRange(start, 1, Math.min(CH, n + 2 - start), 7).getValues().forEach(function (r) {
+      const type = r[3]; if (['quiz', 'pronTry', 'pron', 'write', 'test'].indexOf(type) < 0) return;
+      let d = {}; try { d = JSON.parse(r[6]) || {}; } catch (e) { return; }
+      if (d.replay) return; // クリアしたレッスンのやり直しは入れない
+      const mail = String(r[1]).trim().toLowerCase(), key = mail + '\t' + (d.c || '') + '\t' + r[4];
+      const g = groups[key] = groups[key] || { mail: mail, lesson: r[4], c: d.c || '', b: {}, last: 0 };
+      const at = r[2] instanceof Date ? r[2].getTime() : (r[2] ? new Date(r[2]).getTime() : 0) || 0;
+      if (at > g.last) g.last = at;
+      botNote_(g.b, type, r[5], at, d);
+    });
+  }
+  const out = [];
+  Object.keys(groups).forEach(function (k) {
+    const g = groups[k], why = botReasons_(g.b); if (!why.length) return;
+    const info = roster[g.mail] || { name: '', cls: '', no: '' };
+    out.push([info.cls, info.no, info.name, g.mail, g.c ? g.c + '：' + g.lesson : g.lesson, g.last ? new Date(g.last) : '', why.join('\n')]);
+  });
+  out.sort(function (a, b) { return String(a[0]).localeCompare(String(b[0])) || (Number(a[1]) || 0) - (Number(b[1]) || 0) || String(a[3]).localeCompare(String(b[3])) || (Number(a[4]) || 0) - (Number(b[4]) || 0); });
+  let sh = ss.getSheetByName('自動の疑い');
+  if (!sh) sh = ss.insertSheet('自動の疑い');
+  const last = sh.getLastRow();
+  if (last >= 1) sh.getRange(1, 1, last, BOT_HEAD.length).clearContent();
+  const people = out.map(function (r) { return r[3]; }).filter(function (m, i, a) { return a.indexOf(m) === i; }).length;
+  sh.getRange(1, 1).setValue('自動で進めた疑い：' + people + '人・' + out.length + 'レッスン（' + Utilities.formatDate(new Date(), TZ, 'M/d HH:mm') + ' 時点。あくまで疑い。本人に話を聞いて確かめる）');
+  sh.getRange(3, 1, 1, BOT_HEAD.length).setValues([BOT_HEAD]);
+  if (out.length) sh.getRange(4, 1, out.length, BOT_HEAD.length).setValues(out);
+  return out.length;
+}
 // テストの結果：出題した単語だけを、1回ずつ数える（ほかの単語・2回目は数えない。足りない単語は不正解）
 function checkResults_(who, name, pending, results) {
   const words = pending.words || [], seen = {}, why = [];
@@ -1124,6 +1219,7 @@ function onOpen() {
       .addItem('「完了扱い」シートを作る', 'makeOfflineSheet')
       .addItem('進捗（クラス順）を作り直す', 'makeClassView')
       .addItem('発音ログを表示（「発音ログ」シートのB1の単語）', 'showPronLog')
+      .addItem('自動で進めた疑いを さがす（学習ログ全体から）', 'scanBotLog')
       .addSeparator()
       .addItem('GitHubの見張りを始める（1時間ごと）', 'startGitHubWatch')
       .addItem('GitHubの見張り：いまの公開中のアプリを正しいとして覚える', 'trustGitHubNow')

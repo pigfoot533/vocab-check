@@ -11,7 +11,7 @@ const alerts = () => ev(`(function(){ const sh=SpreadsheetApp.getActiveSpreadshe
   const call = async (action, data = {}) => (await fetch(API + '/api', { method: 'POST', body: JSON.stringify({ token, action, data }) })).json();
   await call('init');
   let at = Date.now(); const dev = 'testdev1';
-  const send = (evs) => call('events', { events: evs.map((e) => Object.assign(e, { dev, at: ++at })) });
+  const send = (evs) => call('events', { events: evs.map((e) => Object.assign(e, { dev, at: (at += 30000) })) });
   const steps123 = (n, words) => [].concat(
     words.map((w) => ({ type: 'quiz', lesson: n, word: w, correct: true })), [{ type: 'step', lesson: n, step: 1 }],
     words.map((w) => ({ type: 'pron', lesson: n, word: w, tries: 1 })), [{ type: 'step', lesson: n, step: 2 }],

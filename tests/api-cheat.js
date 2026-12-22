@@ -14,7 +14,7 @@ const ev = async (js) => JSON.parse(await (await fetch(API + '/eval?js=' + encod
   W1.forEach((w) => E.push({ type: 'pron', lesson: 1, word: w, tries: 1, pass: true })); E.push({ type: 'step', lesson: 1, step: 2 });
   W1.forEach((w) => E.push({ type: 'write', lesson: 1, word: w, rep: 1, pronOk: true }, { type: 'write', lesson: 1, word: w, rep: 2, pronOk: true })); E.push({ type: 'step', lesson: 1, step: 3 });
   W1.forEach((w) => E.push({ type: 'test', lesson: 1, word: w, correct: true, round: 1 })); E.push({ type: 'step', lesson: 1, step: 4 }, { type: 'time', lesson: 1, sec: 600 });
-  for (let i = 0; i < E.length; i += 200) await call('events', { events: E.slice(i, i + 200).map((e) => Object.assign(e, { at: t })) });
+  for (let i = 0; i < E.length; i += 200) await call('events', { events: E.slice(i, i + 200).map((e, k) => Object.assign(e, { at: t + (i + k) * 20000 })) });
   await call('finishLesson', { n: 1, summary: { test: '25/25' } });
   { const R = await rows(); const bad = R.filter((x) => String(x[6]).split('\n').some((l) => !/秒で/.test(l))); console.log('ふつうのレッスン1 →', R.length ? R.map((x) => x[6]).join(' / ') : '要確認なし');
     if (bad.length) issues.push('ふつうのレッスンで要確認が出た'); }
