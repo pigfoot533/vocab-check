@@ -73,7 +73,7 @@ const Rec = (() => {
     } catch (e) {
       Dbg.log(`マイクのエラー: ${e.name} ${e.message}`);
       const err = new Error(e.name === 'NotAllowedError' ? 'マイクの使用が許可されていません。ブラウザの設定でマイクを許可してください。' : 'マイクが使えませんでした。マイクの接続を確認してください。');
-      err.code = e.name; throw err;
+      err.code = e.name; err.mic = true; throw err;
     }
     const mime = pickMime();
     const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);

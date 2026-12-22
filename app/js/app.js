@@ -563,7 +563,10 @@ const App = (() => {
     if (document.hidden) tickClock(); else activeSince = Date.now();
   });
   let cleanups = [];
+  // 画面が変わるたびに 1 ふえる番号。前の画面のボタン・判定の続きが、あとから勝手に進めないようにする
+  let GEN = 0;
   function stopAll() {
+    GEN++;
     if (timeTimer) { tickClock(); clearInterval(timeTimer); timeTimer = null; }
     cleanups.forEach((f) => { try { f(); } catch { /* なし */ } }); cleanups = [];
     try { speechSynthesis.cancel(); } catch { /* なし */ }
@@ -613,7 +616,11 @@ const App = (() => {
     CUR = { L, words, st };
     const steps = { 1: stepQuiz, 2: stepPron, 3: stepWrite, 4: stepTest };
     if (st.step > 4) return L.kind === 'remedial' ? remedialDone() : st.replay ? replayDone(L, words, st) : finishLesson(L, words, st);
+    // ステップを終えるのは 1回だけ（前の画面の続きが もう一度「終えた」と言っても、次のステップを飛ばさない）
+    const gen = GEN; let ended = false;
     await steps[st.step](L, words, st, async () => {
+      if (ended || gen !== GEN) return;
+      ended = true;
       API.record(Object.assign({ type: 'step', lesson: L.n, step: st.step }, st.replay ? { replay: st.replay } : {}));
       API.flush();
       st.step++; delete st.sub; delete st.q1; saveState(st);
@@ -995,12 +1002,15 @@ const App = (() => {
   async function stepPron(L, words, st, next) {
     await ensureModel(L, 2);
     setScene('night');
-    const list = words.slice();
-    let i = st.sub || 0;
+    const list = words.slice(), gen = GEN;
+    let i = st.sub || 0, page = 0;
     const showWord = async () => {
+      if (gen !== GEN) return;
+      const pg = ++page, alive = () => pg === page && gen === GEN; // この単語の画面が まだ出ているか
       if (i >= list.length) return next();
       st.sub = i; saveState(st);
       const w = list[i], info = await Voice.wordInfo(w);
+      if (!alive()) return;
       let passes = 0, tries = 0, busy = false;
       const NEED = Math.max(1, Number((S.config && S.config.pronNeed) || 1)); // 合格に必要な回数（「設定」シートで変えられる）
       main().innerHTML = lessonHeader(L, 2, i, list.length) + `
@@ -1025,21 +1035,24 @@ const App = (() => {
       const dots = () => { $('#dots').innerHTML = Array.from({ length: NEED }, (_, k) => k).map((k) => `<span class="${k < passes ? 'on' : ''}">⭐</span>`).join(''); };
       $('#listen').onclick = () => { Rec.audioCtx(); Voice.speak(w); };
       const showSkip = () => {
-        if ($('#skipBtn')) return;
+        if (!alive() || $('#skipBtn')) return;
         $('#skip').innerHTML = '<p class="small muted">3回 ためしても 合格できなかったら、先に 進んでよいぞ。</p><button class="btn" id="skipBtn">この単語は 次へ進む ▶</button>';
-        $('#skipBtn').onclick = () => { API.record({ type: 'pron', lesson: L.n, word: w, tries, skipped: true }); i++; showWord(); };
+        $('#skipBtn').onclick = () => { if (!alive()) return; page++; API.record({ type: 'pron', lesson: L.n, word: w, tries, skipped: true }); i++; showWord(); };
       };
       $('#say').onclick = async () => {
-        if (busy) return; busy = true; Rec.audioCtx();
+        if (busy || !alive()) return; busy = true; Rec.audioCtx();
         const sayBtn = $('#say'); sayBtn.disabled = true;
         try {
           $('#msg').innerHTML = '🔊 お手本を 聞くのじゃ…';
           await Voice.speak(w);
+          if (!alive()) return; // 判定の途中で 次の単語・次のステップへ進んだときは、ここで終わり
           $('#msg').innerHTML = '…マイクを 準備中…（まだ 言わないで）';
-          const rec = await Voice.listen({ maxMs: 3500, onStart: () => { $('#msg').innerHTML = '<span class="go">🔴 どうぞ！ 今 唱えよ！</span>'; }, onLevel: (v) => { const el = $('#lv'); if (el) el.style.width = Math.round(v * 100) + '%'; } });
+          const rec = await Voice.listen({ maxMs: 3500, onStart: () => { if (alive()) $('#msg').innerHTML = '<span class="go">🔴 どうぞ！ 今 唱えよ！</span>'; }, onLevel: (v) => { const el = alive() && $('#lv'); if (el) el.style.width = Math.round(v * 100) + '%'; } });
+          if (!alive()) return;
           $('#lv').style.width = '0';
           $('#msg').innerHTML = '…判定中…';
           const r = await Voice.judge(rec.blob, w, 'strict');
+          if (!alive()) return;
           tries++;
           $('#res').innerHTML = r.html; $('#resWrap').hidden = false;
           if (!r.pass && r.decision && r.decision.reasons) API.record({ type: 'pronTry', lesson: L.n, word: w, detail: diag(r) });
@@ -1050,11 +1063,13 @@ const App = (() => {
             API.record({ type: 'pron', lesson: L.n, word: w, tries, pass: true });
             $('#say').disabled = true; busy = true;
             await nextButton($('#skip'), i + 1 < list.length ? 'つぎの 単語へ ▶' : 'つぎへ ▶');
-            busy = false; i++; return showWord();
+            if (!alive()) return;
+            busy = false; page++; i++; return showWord();
           }
           if (tries - passes >= 3) showSkip(); // 3回 言っても 合格できないときは、先に進める（もう一度 ためしてもよい）
         } catch (e) {
-          if (/マイク/.test(e.message)) { await micBlocked(L, 2, e.message); return showWord(); }
+          if (!alive()) return;
+          if (e && e.mic) { await micBlocked(L, 2, e.message); if (gen === GEN) { page++; showWord(); } return; }
           $('#msg').textContent = e.message;
           // 判定そのものが動かないとき（メモリ不足など）も、不合格と同じに数える。準備ができないときは、すぐ先に進める
           tries++; API.record({ type: 'pronTry', lesson: L.n, word: w, detail: { why: '判定エラー', err: String(e.raw || e.message).slice(0, 200) } });
@@ -1092,10 +1107,12 @@ const App = (() => {
   async function stepWrite(L, words, st, next) {
     await ensureModel(L, 3);
     setScene('night');
-    const list = words.slice();
-    let i = st.sub || 0;
+    const list = words.slice(), gen = GEN;
+    let i = st.sub || 0, page = 0;
     const REPS = 2;
     const showWord = (rep) => {
+      if (gen !== GEN) return;
+      const pg = ++page, alive = () => pg === page && gen === GEN; // この画面が まだ出ているか
       if (i >= list.length) return next();
       st.sub = i; saveState(st);
       const w = list[i], hidden = rep > 1;
@@ -1137,20 +1154,22 @@ const App = (() => {
         $('#writeStep').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       };
       const sayOn = () => { // 3回 言っても 聞き取ってもらえないときは、書くほうへ 進める（もう一度 言ってもよい）
-        if ($('#sayOn') || spoke) return;
+        if (!alive() || $('#sayOn') || spoke) return;
         $('#sayskip').innerHTML = '<p class="small muted">3回 ためしても だめなら、先に 進んでよいぞ。</p><button class="btn small" id="sayOn">✍️ 書くほうへ 進む</button>';
-        $('#sayOn').onclick = () => { if (spoke) return; API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: false, pronSkip: true }); unlock('▶ 声は あとで また 練習しよう。石版に きざむのじゃ。'); };
+        $('#sayOn').onclick = () => { if (spoke || !alive()) return; API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: false, pronSkip: true }); unlock('▶ 声は あとで また 練習しよう。石版に きざむのじゃ。'); };
       };
       // ① 単語を言う
       $('#say2').onclick = async () => {
-        if (busy || spoke) return; busy = true; Rec.audioCtx();
+        if (busy || spoke || !alive()) return; busy = true; Rec.audioCtx();
         $('#say2').disabled = true;
         try {
           $('#msg').innerHTML = '…マイクを 準備中…（まだ 言わないで）';
-          const rec = await Voice.listen({ maxMs: 3500, onStart: () => { $('#msg').innerHTML = '<span class="go">🔴 どうぞ！ 今 言おう！</span>'; }, onLevel: (v) => { const el = $('#lv'); if (el) el.style.width = Math.round(v * 100) + '%'; } });
+          const rec = await Voice.listen({ maxMs: 3500, onStart: () => { if (alive()) $('#msg').innerHTML = '<span class="go">🔴 どうぞ！ 今 言おう！</span>'; }, onLevel: (v) => { const el = alive() && $('#lv'); if (el) el.style.width = Math.round(v * 100) + '%'; } });
+          if (!alive()) return; // 判定の途中で 画面が変わったときは、ここで終わり
           $('#lv').style.width = '0';
           $('#msg').innerHTML = '…判定中…';
           const pr = await Voice.judge(rec.blob, w, 'loose');
+          if (!alive()) return;
           if (!pr.pass) {
             API.record({ type: 'pronTry', lesson: L.n, word: w, detail: Object.assign(diag(pr), { step: 'write' }) });
             $('#msg').innerHTML = `<span class="ng">${pr.silent ? '声が 聞こえなかったぞ。' : '単語が 聞き取れなかったぞ。'}</span><br>お手本を 聞いて、もう一度 言ってみよう。<span class="tri">▼</span>`;
@@ -1162,7 +1181,8 @@ const App = (() => {
           }
           unlock(`<span class="ok">⭕ 聞こえたぞ！</span> つぎは 石版に きざむのじゃ。`, '⭕ 言えた！');
         } catch (e) {
-          if (/マイク/.test(e.message)) { await micBlocked(L, 3, e.message); return showWord(rep); }
+          if (!alive()) return;
+          if (e && e.mic) { await micBlocked(L, 3, e.message); if (gen === GEN) showWord(rep); return; }
           $('#msg').textContent = e.message; $('#say2').disabled = false;
           // 判定そのものが動かないとき（メモリ不足など）も、だめだった1回に数える。準備ができないときは、すぐ書くほうへ進める
           API.record({ type: 'pronTry', lesson: L.n, word: w, detail: { why: '判定エラー', err: String(e.raw || e.message).slice(0, 200), step: 'write' } });
@@ -1171,7 +1191,7 @@ const App = (() => {
       };
       // ② 書いて「きざめた！」
       $('#done').onclick = async () => {
-        if (!spoke || !boxes.hasInk()) return;
+        if (!spoke || !alive() || !boxes.hasInk()) return;
         $('#done').disabled = true; boxes.opt.disabled = true;
         setEr(false);
         if (!hidden) {
@@ -1187,6 +1207,7 @@ const App = (() => {
             $('#redo').onclick = () => res(true); $('#okw').onclick = () => res(false);
             $('#okw').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
           });
+          if (!alive()) return;
           $('#nextArea').innerHTML = '';
           API.record({ type: 'write', lesson: L.n, word: w, rep, pronOk: true, letterOk: null, self: again ? 'redo' : 'ok' });
           if (again) {
@@ -1197,6 +1218,7 @@ const App = (() => {
           $('#msg').innerHTML = '<span class="ok">⭕ よし！</span> 見ないで きざめたな！<span class="tri">▼</span>';
         }
         await nextButton($('#nextArea'), rep < REPS ? 'つぎへ ▶' : (i + 1 < list.length ? 'つぎの 単語へ ▶' : 'つぎへ ▶'));
+        if (!alive()) return;
         if (rep < REPS) showWord(rep + 1); else { i++; showWord(1); }
       };
     };
