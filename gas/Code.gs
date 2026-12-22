@@ -551,7 +551,7 @@ function withProgress_(who, fn, write) {
     const sh = sheet_('進捗', ['メール', '進捗(JSON)', '更新時刻', '完了レッスン数', '学習時間(分)']);
     let row = progressRow_(sh, who, false);
     let p = newProgress_();
-    if (row >= 2) { try { p = JSON.parse(sh.getRange(row, 2).getValue()) || p; } catch (e) { /* 壊れていたら新しく */ } }
+    if (row >= 2) { const txt = readProgressJson_(sh, row); try { p = JSON.parse(txt) || p; } catch (e) { if (String(txt).trim()) throw new Error('進み具合の記録が読めません。先生に知らせてください'); /* 空なら新しく */ } }
     // コース：名簿のコースが変わっていたら、新しいコースのレッスン1から（前のコースの記録は prev に残す）
     // 「両方」の生徒は、2つのコースのうち いま選んでいるほう（p.course）。もう一方の記録は p.other にしまってある
     const list = coursesOf_(who);
@@ -582,9 +582,40 @@ function withProgress_(who, fn, write) {
       const vals = [[who, JSON.stringify(p), new Date(), done, Math.round((p.studySec || 0) / 60), (p.course || '標準') + (both ? '（両方）' : ''), r.cls, r.no, r.name,
         o ? (o.course || '標準') + '：' + o.done + 'レッスン完了' : '']];
       if (row < 2) row = progressRow_(sh, who, true);
+      vals[0][1] = writeProgressJson_(sh, row, p);
       sh.getRange(row, 1, 1, 10).setValues(vals);
     }
     return res;
+  });
+}
+// 進捗(JSON) は1つのセルに5万字までしか入らない。B列に入りきらない分は、L列から右に4万5千字ずつ分けて入れる（読むときにつなげる）
+const PJ_CHUNK = 45000, PJ_COL = 12, PJ_MAX = 12; // L列〜W列（合わせて約58万字まで）
+function readProgressJson_(sh, row) {
+  const first = String(sh.getRange(row, 2).getValue() || '');
+  if (sh.getMaxColumns() < PJ_COL) return first;
+  const n = Math.min(PJ_MAX, sh.getMaxColumns() - PJ_COL + 1);
+  return first + sh.getRange(row, PJ_COL, 1, n).getValues()[0].map(String).join('');
+}
+// 続きの列に書いて、B列に入れる分を返す
+function writeProgressJson_(sh, row, p) {
+  compactProgress_(p);
+  const s = JSON.stringify(p), parts = [];
+  for (let i = 0; i < s.length; i += PJ_CHUNK) parts.push(s.slice(i, i + PJ_CHUNK));
+  if (parts.length > PJ_MAX + 1) throw new Error('進み具合の記録が大きすぎます（' + s.length + '字）');
+  const rest = parts.slice(1);
+  if (rest.length || sh.getMaxColumns() >= PJ_COL) {
+    if (sh.getMaxColumns() < PJ_COL + PJ_MAX - 1) sh.insertColumnsAfter(sh.getMaxColumns(), PJ_COL + PJ_MAX - 1 - sh.getMaxColumns());
+    const cells = []; for (let k = 0; k < PJ_MAX; k++) cells.push(rest[k] || '');
+    sh.getRange(row, PJ_COL, 1, PJ_MAX).setValues([cells]);
+    if (rest.length && String(sh.getRange(1, PJ_COL).getValue()) !== '進捗(JSON)の続き') sh.getRange(1, PJ_COL).setValue('進捗(JSON)の続き');
+  }
+  return parts[0] || '';
+}
+// 終わったレッスンの「確かめるための記録」（どの単語をやったか）は、確かめ終わったら消す
+function compactProgress_(p) {
+  [p, p.other].forEach(function (q) {
+    if (!q || !q.lessons) return;
+    Object.keys(q.lessons).forEach(function (k) { const L = q.lessons[k]; if (L && L.done && !L.recheck) { delete L.ev; delete L.bot; } });
   });
 }
 // 生徒ごとのロック：全体のロックは「印をつける一瞬」だけ使い、あとは生徒ごとの印（キャッシュ）で順番を守る

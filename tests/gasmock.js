@@ -7,8 +7,8 @@ class Range { constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr
   getValue() { return this.getValues()[0][0]; }
   setValue(v) { return this.setValues([[v]]); }
   clearContent() { for (let i = 0; i < this.nr; i++) { const R = this.sh.d[this.r - 1 + i]; if (R) for (let j = 0; j < this.nc; j++) R[this.c - 1 + j] = ""; } return this; }
-  setValues(v) { for (let i = 0; i < this.nr; i++) { this.sh.d[this.r - 1 + i] = this.sh.d[this.r - 1 + i] || []; for (let j = 0; j < this.nc; j++) this.sh.d[this.r - 1 + i][this.c - 1 + j] = v[i][j]; } return this; } }
-class Sheet { constructor(n) { this.n = n; this.d = []; } appendRow(r) { this.d.push(r.slice()); } getLastRow() { return this.d.length; }
+  setValues(v) { v.forEach((row) => row.forEach((x) => { if (typeof x === 'string' && x.length > 50000) throw new Error('入力内容が 1 つのセルに最大 50000 文字の制限を超えています'); })); if (this.c + this.nc - 1 > this.sh.maxCols) throw new Error('範囲の座標が範囲外です'); for (let i = 0; i < this.nr; i++) { this.sh.d[this.r - 1 + i] = this.sh.d[this.r - 1 + i] || []; for (let j = 0; j < this.nc; j++) this.sh.d[this.r - 1 + i][this.c - 1 + j] = v[i][j]; } return this; } }
+class Sheet { constructor(n) { this.n = n; this.d = []; this.maxCols = 26; } getMaxColumns() { return this.maxCols; } insertColumnsAfter(c, k) { this.maxCols += k; } appendRow(r) { this.d.push(r.slice()); } getLastRow() { return this.d.length; }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); } setFrozenRows() {} setColumnWidth() {} deleteRows(s, n) { this.d.splice(s - 1, n); } }
 const sheets = {};
 const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new Sheet(n)), getSheets: () => Object.values(sheets).map((x) => ({ getName: () => x.n })) };
@@ -55,7 +55,7 @@ http.createServer((req, res) => {
   if (req.method === 'GET' && u.pathname === '/course') { // 名簿の自分の行のコースを変える
     const R = sheets['名簿'].d; if (!R[0][4]) R[0][4] = 'コース'; R[1][4] = u.searchParams.get('v') || ''; res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/patch') { // テスト用：自分の進み具合を書きかえる（例：?js=p.gold.coins=1000）
-    const row = sheets['進捗'].d[1]; const p = JSON.parse(row[1]); new Function('p', u.searchParams.get('js'))(p); row[1] = JSON.stringify(p);
+    const row = sheets['進捗'].d[1]; const p = JSON.parse(row[1] + row.slice(11).map((x) => x || '').join('')); new Function('p', u.searchParams.get('js'))(p); row[1] = JSON.stringify(p); row.length = Math.min(row.length, 11);
     res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/busy') { BUSY = Number(u.searchParams.get('n') || 0); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
   if (req.method === 'GET' && u.pathname === '/run') { ctx[u.searchParams.get('fn')](); res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); } // テスト用：GASの関数を実行
