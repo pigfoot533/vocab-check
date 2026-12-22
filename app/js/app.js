@@ -1356,8 +1356,8 @@ const App = (() => {
     writingTest({
       words: T.list,
       top: (i, n) => lessonHeader(L, 4, i, n),
-      lead: (i, n) => (T.round === 1 ? `試練 ${i + 1} / ${n} ｜ 意味に合う ことばを 石版に きざめ（最初の文字は きざんである）` : `再試練（${T.round}回目）：全問 正解で 突破！`),
-      footer: (r) => `▶ ここまで ${r.filter((x) => x.ok).length} / ${r.length} 正解。合格は 7割以上じゃ。<br><span class="small">${awayNote()}</span>`,
+      lead: (i, n) => (T.round === 1 ? `試練 ${i + 1} / ${n} ｜ 意味に合う ことばを 石版に きざめ（最初の文字は きざんである）` : `再試練（${T.round - 1}回目） ${i + 1} / ${n} ｜ まちがえた ことばだけ。<b>全問 正解</b>で 突破！`),
+      footer: (r) => `▶ ここまで ${r.filter((x) => x.ok).length} / ${r.length} 正解。${T.round === 1 ? '合格は 7割以上じゃ。' : '再試練の 合格は <b>全問 正解</b>じゃ（7割では 突破できぬ）。'}<br><span class="small">${awayNote()}</span>`,
       saved: T.res,
       save: (r) => { T.res = r.map((x) => ({ w: x.w, word: x.word, ok: x.ok })); saveState(st); },
       reveal: 'answer',
@@ -1389,7 +1389,8 @@ const App = (() => {
       <div class="two">
         <section class="parch" style="text-align:center">
           <p style="font-size:48px;margin:0">📖</p><h2 style="font-family:var(--title)">おしい！ ${esc(T.last || '')}</h2>
-          <p>合格は 7割以上。まちがえた ことばだけで、<b>5分後</b>に 再試練じゃ（全問 正解で 突破）。</p>
+          <p>まちがえた ことば <b>${T.list.length}語</b>だけで、<b>5分後</b>に 再試練じゃ。</p>
+          <p><b>再試練の 合格は 全問 正解</b>（7割では 突破できぬ）。1つでも まちがえたら、その ことばだけで また 再試練じゃ。</p>
           <p class="countdown" id="cd"></p>
           <button class="gbtn" id="rt" disabled>⚔️ 再試練を はじめる</button>
         </section>
