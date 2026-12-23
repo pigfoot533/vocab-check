@@ -10,13 +10,13 @@ const App = (() => {
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-  // 地方（6レッスンごと）と、そこに出るモンスター
+  // 地方（6レッスンごと）。モンスターはレッスンごと（monsters.js）
   const REGIONS = [
-    { name: 'はじまりの村', ic: '🏘️', mon: 'グリーンスライム', color: '#6cc45a', dark: '#2f6b18' },
-    { name: '迷いの森', ic: '🌲', mon: 'もりスライム', color: '#3e9a6a', dark: '#1d4d33' },
-    { name: '灼熱の砂漠', ic: '🏜️', mon: 'サンドスライム', color: '#d9a441', dark: '#8a5a12' },
-    { name: '氷の山脈', ic: '🏔️', mon: 'アイススライム', color: '#8fd3f4', dark: '#2f6d8f' },
-    { name: '天空の塔', ic: '🌩️', mon: 'サンダースライム', color: '#b58cff', dark: '#4b2a8a' },
+    { name: 'はじまりの村', ic: '🏘️', color: '#6cc45a', dark: '#2f6b18' },
+    { name: '迷いの森', ic: '🌲', color: '#3e9a6a', dark: '#1d4d33' },
+    { name: '灼熱の砂漠', ic: '🏜️', color: '#d9a441', dark: '#8a5a12' },
+    { name: '氷の山脈', ic: '🏔️', color: '#8fd3f4', dark: '#2f6d8f' },
+    { name: '天空の塔', ic: '🌩️', color: '#b58cff', dark: '#4b2a8a' },
   ];
   const region = (n) => REGIONS[Math.max(0, Math.min(REGIONS.length - 1, Math.floor((n - 1) / 6)))];
   // ガチャのアイテム（サーバーの ITEMS と同じ名前）
@@ -676,9 +676,6 @@ const App = (() => {
       $('#nx').onclick = res;
     });
   }
-  function slimeSvg(reg) {
-    return `<svg viewBox="0 0 190 150"><ellipse cx="95" cy="140" rx="80" ry="10" fill="rgba(0,0,0,.35)"/><path d="M15 135 C10 90 40 40 95 20 C150 40 180 90 175 135 Z" fill="${reg.color}" stroke="${reg.dark}" stroke-width="5"/><path d="M40 70 C55 45 75 35 90 32" stroke="#fff" stroke-width="10" fill="none" stroke-linecap="round" opacity=".55"/><ellipse cx="70" cy="90" rx="12" ry="16" fill="#2b1a08"/><ellipse cx="120" cy="90" rx="12" ry="16" fill="#2b1a08"/><circle cx="74" cy="84" r="4" fill="#fff"/><circle cx="124" cy="84" r="4" fill="#fff"/><path d="M78 115 Q95 128 112 115" stroke="#2b1a08" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
-  }
 
   // ===== ステップ1：呪文の書（穴うめ） =====
   // 例文の中に空らんの語が見つからないときは、例文のあとに空らんを出す（単語シートの入力ミスで止まらないように）
@@ -701,7 +698,7 @@ const App = (() => {
   }
   function stepQuiz(L, words, st, next) {
     setScene('night');
-    const reg = region(L.n);
+    const reg = region(L.n), mon = Monsters.info(L.n, !!S.course); // レッスンごとのモンスター（monsters.js）
     const got = (st.q1 || []).filter((w) => words.includes(w)); // 途中から再開：正解ずみの単語は出さない
     let queue = shuffle(words.filter((w) => !got.includes(w))).map((w) => ({ w, ex: chooseEx(w), tries: 0 }));
     const total = words.length; let doneN = got.length, combo = 0;
@@ -717,7 +714,7 @@ const App = (() => {
       main().innerHTML = lessonHeader(L, 1, doneN, total) + `
         <div class="quiz">
           <div class="arena">
-            <div class="enemy" id="enemy"><div class="nm">${esc(reg.mon)}</div>${slimeSvg(reg)}<div class="bar hp"><div style="width:${Math.round((total - doneN) / total * 100)}%"></div></div></div>
+            <div class="enemy" id="enemy"><div class="nm${mon.boss ? ' boss' : ''}">${mon.boss ? '👑 ' : ''}${esc(mon.name)}</div>${Monsters.svg(L.n, !!S.course)}<div class="bar hp"><div style="width:${Math.round((total - doneN) / total * 100)}%"></div></div></div>
             <div class="dmg" id="dmg">-1</div>
             ${combo >= 2 ? `<div class="combo">${combo} コンボ！<small>正解で こうげき</small></div>` : ''}
             <div class="hero">🧝</div>
@@ -731,7 +728,7 @@ const App = (() => {
             <div class="runes">${choices.map((c) => `<button class="choice" data-c="${esc(c.w)}">${esc(c.text)}</button>`).join('')}</div>
           </div>
         </div>
-        <div class="rpg" id="fb">▶ 正しい ことばを えらんで、${esc(reg.mon)}に こうげきだ！<span class="tri">▼</span></div>`;
+        <div class="rpg" id="fb">▶ ${mon.boss ? `${esc(reg.name)}の ボスが あらわれた！ ` : ''}正しい ことばを えらんで、${esc(mon.name)}に こうげきだ！<span class="tri">▼</span></div>`;
       bindHeader();
       // ヒントの巻物は2段階：解きはじめて10秒で ①穴あきの和訳、①を ひらいて10秒で ②穴のない和訳（全訳）
       const HINT_SEC = 10;

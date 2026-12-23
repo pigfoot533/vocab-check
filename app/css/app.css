@@ -149,6 +149,8 @@ p { margin: 6px 0; }
 .enemy .nm { font-family: var(--rpg); font-size: 18px; background: rgba(0,0,0,.55); border-radius: 8px; padding: 0 10px; display: inline-block; }
 .enemy svg { display: block; margin: 4px auto 6px; width: 150px; height: 118px; filter: drop-shadow(0 8px 8px rgba(0,0,0,.45)); }
 .enemy .hp { width: 240px; margin: 0 auto; }
+.enemy svg.boss { width: 180px; height: 142px; margin-top: 0; }
+.enemy .nm.boss { color: #ffd23c; }
 .enemy.hit svg { animation: shake .4s; }
 @keyframes shake { 20% { transform: translateX(-10px) rotate(-4deg); } 40% { transform: translateX(10px) rotate(4deg); } 60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
 .hero { position: absolute; left: 22px; bottom: 10px; font-size: 64px; line-height: 1; }
@@ -233,6 +235,7 @@ p { margin: 6px 0; }
   .quiz .arena { height: 340px; }
   .quiz .enemy { top: 40px; }
   .quiz .enemy svg { width: 180px; height: 140px; }
+  .quiz .enemy svg.boss { width: 216px; height: 170px; }
   .hw-cell { max-width: 96px; }
   .login-wrap .rpg { margin-top: 24px; }
   .crest { font-size: 64px; }
