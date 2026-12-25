@@ -1225,6 +1225,9 @@ const App = (() => {
   // ===== 書きのテストの共通部分（レッスンの試練・抜き打ちテスト・最終試験） =====
   // opt：{ words, top(i, n, results)：上に出すHTML, lead(i, n)：説明, footer(results)：下の吹き出し,
   //        reveal：'answer'（正解を見せる）/'mark'（○×だけ）, record(word, ok, read, timeout, left), onHit(ok), done(results) }
+  // 試練・抜き打ち・最終試験の 答え方（手書き／タイピング）。端末に おぼえておく。ステップ3（刻印）は いつも手書き
+  const inputMode = () => { try { return localStorage.getItem('app-input-mode') === 'type' ? 'type' : 'hw'; } catch { return 'hw'; } };
+  const setInputMode = (m) => { try { localStorage.setItem('app-input-mode', m); } catch { /* なし */ } };
   function writingTest(opt) {
     const maxLen = Math.max(...opt.words.map((w) => w.length));
     const boxCount = Math.min(22, maxLen + 2); // 文字数が分からないよう、マスは多めに（2語以上の表現は、語と語の間を1マス空けて書く）
@@ -1240,10 +1243,11 @@ const App = (() => {
           <p class="small muted" style="font-weight:700">${opt.lead(qi, opt.words.length)}</p>
           <p class="meaning big">${esc(S.words[w].meaning)}</p>
           <div class="fuse">⏳<span class="line"><div id="tb"></div></span><span id="sec">のこり ${limit}秒</span></div>
+          <div class="imode" id="imode"><button data-m="hw">✍️ 手書き</button><button data-m="type">⌨️ タイピング</button></div>
           <div id="boxes"></div>
           ${TOOLS}
           ${given.length > 1 ? '<p class="small muted">💡 似た意味の 別の単語と まぎれないよう、2文字目も きざんである</p>' : ''}
-          <p class="small muted">使わない マスは 空けておこう。${/ /.test(w) ? '2語以上の ことばは、語と語の 間を 1マス 空けよう。' : ''}${/[-']/.test(w) ? '記号（ハイフンなど）は きざんである。' : ''}</p>
+          <p class="small muted" id="hwnote">使わない マスは 空けておこう。${/ /.test(w) ? '2語以上の ことばは、語と語の 間を 1マス 空けよう。' : ''}${/[-']/.test(w) ? '記号（ハイフンなど）は きざんである。' : ''}</p>
           <button class="gbtn" id="ans">⚔️ きざむ（答える）</button>
           <div id="pick"></div>
         </section>
@@ -1254,26 +1258,33 @@ const App = (() => {
       const boxes = new HW.Boxes($('#boxes'), { count: boxCount, prefilled: w[0], fixed: tfixed });
       const away = () => { if (document.hidden && !done && !leaveOk()) wentAway = true; };
       document.addEventListener('visibilitychange', away);
-      const timer = setInterval(() => {
-        if (picking) return; // 選んでいる間は、時間を止める
-        left -= 0.25;
-        const tb = $('#tb'); if (tb) { tb.style.width = Math.max(0, left / limit * 100) + '%'; tb.className = left < 5 ? 'low' : ''; }
-        const sc = $('#sec'); if (sc) sc.textContent = `のこり ${Math.max(0, Math.ceil(left))}秒`;
-        if (left <= 0) { if (!wentAway && (boxes.hasInk() || triedRead)) startTyping(); else finish(true); }
-      }, 250);
+      let timer = null;
+      const startHw = () => {
+        clearInterval(timer);
+        timer = setInterval(() => {
+          if (picking) return; // 選んでいる間は、時間を止める
+          left -= 0.25;
+          const tb = $('#tb'); if (tb) { tb.style.width = Math.max(0, left / limit * 100) + '%'; tb.className = left < 5 ? 'low' : ''; }
+          const sc = $('#sec'); if (sc) sc.textContent = `のこり ${Math.max(0, Math.ceil(left))}秒`;
+          if (left <= 0) { if (!wentAway && (boxes.hasInk() || triedRead)) startTyping('timeout'); else finish(true); }
+        }, 250);
+      };
       cleanups.push(() => { clearInterval(timer); clearInterval(ttimer); document.removeEventListener('keydown', onKey); boxes.destroy(); document.removeEventListener('visibilitychange', away); });
       // 時間いっぱい使っても答えられなかった（字を書いたのに 正しく読み取ってもらえなかった）とき：アプリの中のキーボードで打ちこんで答える
       // iPad の予測変換・自動修正・スペルチェックが働かないよう、ふつうの入力欄は使わない（文字ボタン か 外付けキーボードの1文字ずつ）
-      let typed = '', onKey = () => {};
-      const startTyping = () => {
+      // kind：'choice'＝生徒がタイピングを選んだ（時間は 手書きの のこり時間と 10＋2×文字数秒の 短いほう）／'timeout'＝手書きで時間切れ（あらためて 10＋2×文字数秒）
+      let typed = '', onKey = () => {}, typeKind = '';
+      const startTyping = (kind) => {
         if (typing || done) return;
-        typing = true; clearInterval(timer); boxes.opt.disabled = true; setEr(false);
+        typing = true; typeKind = kind; clearInterval(timer); boxes.opt.disabled = true; setEr(false);
         $('#ans').style.display = 'none'; $('.hw-tools').style.display = 'none';
+        if (kind === 'timeout') $('#imode').style.display = 'none'; else { $('#boxes').style.display = 'none'; $('#hwnote').style.display = 'none'; markMode('type'); }
         typed = given;
-        const limitT = 10 + 2 * w.length; let tleft = limitT;
+        const limitT = kind === 'timeout' ? 10 + 2 * w.length : Math.min(left, 10 + 2 * w.length); let tleft = limitT;
+        { const sc = $('#sec'); if (sc) sc.textContent = `のこり ${Math.ceil(tleft)}秒`; const tb = $('#tb'); if (tb) { tb.style.width = '100%'; tb.className = ''; } }
         const KR = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-        $('#pick').innerHTML = `<p class="pickq">⌨️ 時間切れ！ 字が うまく 読み取られなかったなら、打ちこんで 答えよう</p>
-          <p class="small muted">のこり <b id="tsec">${limitT}</b>秒 ｜ ${given.length > 1 ? '最初の2文字' : '最初の文字'}は 入っている</p>
+        $('#pick').innerHTML = `<p class="pickq">${kind === 'timeout' ? '⌨️ 時間切れ！ 字が うまく 読み取られなかったなら、打ちこんで 答えよう' : '⌨️ 打ちこんで 答えよう'}</p>
+          <p class="small muted">のこり <b id="tsec">${Math.ceil(limitT)}</b>秒 ｜ ${given.length > 1 ? '最初の2文字' : '最初の文字'}は 入っている</p>
           <div class="typed" id="typed"></div>
           <div class="kbd">${KR.map((r, k) => `<div class="kr">${k === 2 ? '<button class="key shift" data-c="SHIFT" aria-label="大文字">⇧</button>' : ''}${r.split('').map((c) => `<button class="key" data-c="${c}">${c}</button>`).join('')}${k === 2 ? '<button class="key" data-c="-">-</button>' : ''}</div>`).join('')}
             <div class="kr"><button class="key wide" data-c=" ">空白</button><button class="key wide" data-c="BS">⌫ 1文字 消す</button><button class="gbtn" id="tok">⚔️ 答える</button></div></div>`;
@@ -1298,9 +1309,24 @@ const App = (() => {
           const tb = $('#tb'); if (tb) { tb.style.width = Math.max(0, tleft / limitT * 100) + '%'; tb.className = tleft < 5 ? 'low' : ''; }
           if (tleft <= 0) finish(true, null, [], true);
         }, 250);
-        $('#pick').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (kind === 'timeout') $('#pick').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        // タイピングから手書きに もどす（のこり時間は そのまま）
+        backToHw = () => {
+          typing = false; clearInterval(ttimer); document.removeEventListener('keydown', onKey); onKey = () => {};
+          left = tleft; $('#pick').innerHTML = ''; $('#boxes').style.display = ''; $('#hwnote').style.display = ''; $('.hw-tools').style.display = ''; $('#ans').style.display = '';
+          boxes.opt.disabled = false; markMode('hw'); startHw();
+        };
       };
+      let backToHw = () => {};
+      // 手書き／タイピングの切りかえ（選んだほうを おぼえて、次の問題からも そのまま）
+      const markMode = (m) => $('#imode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
+      $('#imode').querySelectorAll('button').forEach((b) => { b.onclick = () => {
+        if (done || picking || typeKind === 'timeout') return;
+        const m = b.dataset.m; setInputMode(m);
+        if (m === 'type' && !typing) startTyping('choice'); else if (m === 'hw' && typing) backToHw();
+      }; });
       const setEr = bindTools(boxes);
+      if (inputMode() === 'type') startTyping('choice'); else { markMode('hw'); startHw(); }
       // chosen：生徒が選んだ読み取り結果（時間切れ・書いていないときは null）
       const finish = async (timeout, chosen = null, cands = [], byType = false) => {
         if (done) return; done = true; clearInterval(timer); clearInterval(ttimer); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', away);
