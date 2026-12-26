@@ -1251,12 +1251,44 @@ function onOpen() {
       .addItem('進捗（クラス順）を作り直す', 'makeClassView')
       .addItem('発音ログを表示（「発音ログ」シートのB1の単語）', 'showPronLog')
       .addItem('自動で進めた疑いを さがす（学習ログ全体から）', 'scanBotLog')
+      .addItem('単語リストを作る（コースごと・レッスンごと）', 'makeWordLists')
       .addSeparator()
       .addItem('GitHubの見張りを始める（1時間ごと）', 'startGitHubWatch')
       .addItem('GitHubの見張り：いまの公開中のアプリを正しいとして覚える', 'trustGitHubNow')
       .addItem('GitHubの見張りを止める', 'stopGitHubWatch')
       .addToUi();
   } catch (e) { /* メニューを出せないとき（エディタから実行など）は何もしない */ }
+}
+// ---------- 単語リスト（コースごと・レッスンごと） ----------
+// メニュー「単語リストを作る」：「単語」シートと「単語_○○」シートから、アプリと同じ分け方で、レッスンごとの単語を「単語リスト_標準」「単語リスト_○○」シートに書く
+// （「単語の順番」が「ランダム」のときは生徒ごとにちがうので、シートの順番どおりの例として書く。復習の単語は生徒ごとに選ぶので入らない）
+const WORDLIST_REGIONS = ['はじまりの村', '迷いの森', '灼熱の砂漠', '氷の山脈', '天空の塔'];
+function makeWordLists() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const courses = [''].concat(ss.getSheets().map(function (x) { return x.getName(); }).filter(function (n) { return /^単語_./.test(n); }).map(function (n) { return n.slice(3); }));
+  const keep = CUR_COURSE, made = [];
+  try {
+    courses.forEach(function (c) {
+      CUR_COURSE = c;
+      const cfg = config_(), total = lessonCount_(cfg), all = loadWords_(c);
+      const meaning = {}; all.forEach(function (w) { meaning[w.word] = w.meaning; });
+      const order = all.filter(function (w) { return !w.lesson; }).map(function (w) { return w.word; });
+      const rows = [];
+      for (let n = 1; n <= total; n++) {
+        const reg = WORDLIST_REGIONS[Math.min(WORDLIST_REGIONS.length - 1, Math.floor((n - 1) / 6))];
+        lessonWords_(all, order, total, n, cfg.pinKeep).forEach(function (w, i) { rows.push([n, reg, i + 1, w, meaning[w] || '']); });
+      }
+      const name = '単語リスト_' + (c || '標準');
+      let sh = ss.getSheetByName(name); if (!sh) sh = ss.insertSheet(name);
+      const last = sh.getLastRow(); if (last >= 1) sh.getRange(1, 1, last, 5).clearContent();
+      sh.getRange(1, 1).setValue((c || '標準') + 'コース：' + order.length + '語＋レッスン指定' + (all.length - order.length) + '語／' + total + 'レッスン（' + Utilities.formatDate(new Date(), TZ, 'M/d HH:mm') + ' 時点' + (cfg.order === 'ランダム' ? '。単語の順番が「ランダム」なので、生徒ごとに入れかわる' : '') + '。復習の単語は入らない）');
+      sh.getRange(3, 1, 1, 5).setValues([['レッスン', '地方', '番号', '英単語', '意味']]);
+      if (rows.length) sh.getRange(4, 1, rows.length, 5).setValues(rows);
+      made.push(name + '（' + total + 'レッスン・' + rows.length + '語）');
+    });
+  } finally { CUR_COURSE = keep; }
+  try { SpreadsheetApp.getUi().alert('作りました：\n' + made.join('\n')); } catch (e) { Logger.log(made.join('\n')); }
+  return made;
 }
 // ---------- 発音ログ（特定の単語の発音判定を見る） ----------
 // 「発音ログ」シートの B1 に単語（カンマで複数可）、D1 にクラス（空欄なら全員）を書いて、メニュー「発音ログを表示」
