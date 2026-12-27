@@ -52,7 +52,9 @@ const App = (() => {
   //  x：4択で いっしょに出さない単語、two：同じ最初の文字で書ける別解（書きのテストで2文字目も見せる）
   let CONF = {};
   fetch('dict/confusable.json').then((r) => (r.ok ? r.json() : {})).then((j) => { CONF = j || {}; }).catch(() => {});
-  const confusable = (w) => new Set(((CONF[w] && CONF[w].x) || []).concat(((CONF[w] && CONF[w].two) || [])));
+  // 選択肢に出さない単語：似た意味の表 ＋ 単語シートのP列（先生が書く）＋ この画面で生徒が「正しいと思う」と知らせた単語
+  const AMBIG = {};
+  const confusable = (w) => new Set(((CONF[w] && CONF[w].x) || []).concat((CONF[w] && CONF[w].two) || [], (S.words && S.words[w] && S.words[w].avoid) || [], AMBIG[w] || []));
   // 書きのテストで最初に見せる文字（別解があるときは2文字）
   const givenOf = (w) => (CONF[w] && CONF[w].two && w.length > 2 && /[a-z]/i.test(w[1]) ? w.slice(0, 2) : w[0]);
 
@@ -772,7 +774,14 @@ const App = (() => {
         } else {
           combo = 0;
           b.classList.add('wrong');
-          $('#fb').innerHTML = `<span class="ng">❌ ${esc(pick(CHEER.wrong))}</span> 正解は <b>${shown}</b>（${esc(S.words[q.w].meaning)}）<br><span style="font-family:var(--en)">${fullHtml(q.ex)}</span><br><span class="small">${ja}</span><br><span class="small">この問題は、あとで もう一度 出るぞ。</span><div style="text-align:right"><button class="btn" id="ok" disabled>3</button></div>`;
+          $('#fb').innerHTML = `<span class="ng">❌ ${esc(pick(CHEER.wrong))}</span> 正解は <b>${shown}</b>（${esc(S.words[q.w].meaning)}）<br><span style="font-family:var(--en)">${fullHtml(q.ex)}</span><br><span class="small">${ja}</span><br><span class="small">この問題は、あとで もう一度 出るぞ。</span><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px"><button class="btn small" id="ambig">🚩 えらんだ ことばも 正しいと思う</button><button class="btn" id="ok" disabled>3</button></div>`;
+          // 別解がありそう：先生に知らせる（「選択肢の報告」シート）。この単語の問題では、その選択肢を もう出さない
+          const picked = b.dataset.c;
+          $('#ambig').onclick = () => {
+            const ab = $('#ambig'); if (!ab || ab.disabled) return; ab.disabled = true; ab.textContent = '📮 先生に 知らせたぞ';
+            (AMBIG[q.w] = AMBIG[q.w] || []).push(picked);
+            API.record({ type: 'ambig', lesson: L.n, word: q.w, detail: { picked, en: q.ex.en || '', choices: choices.map((c) => c.w).join(',') } });
+          };
           q.tries++; queue.push(queue.shift());
           const okb = $('#ok');
           for (let s = 3; s > 0; s--) { okb.textContent = String(s); await sleep(1000); }

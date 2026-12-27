@@ -76,5 +76,11 @@ for w in sorted(words):
     if conf[w]: e['x'] = sorted(conf[w])
     if alts and len(w) > 2 and w[1].isalpha(): e['two'] = alts[:5]
     if e: out[w] = e
+# 手で足す組（tools/confusable-extra.json：{"正解の単語": ["選択肢に出さない単語", ...]}。例文によって別解になる組など）
+import os
+_ex = os.path.join(os.path.dirname(__file__), 'confusable-extra.json')
+if os.path.exists(_ex):
+    for w, lst in json.load(open(_ex, encoding='utf-8')).items():
+        e = out.setdefault(w, {}); e['x'] = sorted(set(e.get('x', [])) | set(lst))
 json.dump(out, open('app/dict/confusable.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
 print('単語', len(words), '／似た意味の組がある', sum(1 for w in out if 'x' in out[w]), '／2文字目を見せる', sum(1 for w in out if 'two' in out[w]))

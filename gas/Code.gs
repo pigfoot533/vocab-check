@@ -248,7 +248,7 @@ function weakness_(s) {
 
 // アプリから届いた学習の記録をまとめて反映する
 function applyEvents_(p, who, events) {
-  const rows = [], odd = [];
+  const rows = [], odd = [], ambig = [];
   if (events.length > 500) odd.push('1回に ' + events.length + '件の記録（ふつうは200件まで）');
   const allowSkip = config_().allowSkip;
   // 送り直された記録（返事が届かなかったときにアプリが同じ記録をもう一度送る）は数えない：端末ごとに、受け取った最後の時刻をおぼえる
@@ -280,6 +280,7 @@ function applyEvents_(p, who, events) {
         else if (p.lessons[ev.lesson]) p.lessons[ev.lesson].steps[ev.step] = Date.now();
         break;
       case 'time': p.studySec = (p.studySec || 0) + Math.max(0, Math.min(600, Number(ev.sec) || 0)); break;
+      case 'ambig': if (ambig.length < 20) ambig.push(ev); break;
     }
     rows.push(ev);
   });
@@ -288,6 +289,7 @@ function applyEvents_(p, who, events) {
   const devs = Object.keys(p.evAt).sort(function (a, b) { return p.evAt[b] - p.evAt[a]; });
   devs.slice(5).forEach(function (d) { delete p.evAt[d]; });
   logRows_(who, rows);
+  if (ambig.length) try { ambigReport_(who, p, ambig); } catch (e) { /* 報告の失敗で、記録は止めない */ }
   if (odd.length) suspect_(who, 'おかしな記録', odd.filter(function (x, i) { return odd.indexOf(x) === i; }).slice(0, 10).join('\n'));
   return { ok: true, progress: publicProgress_(p) };
 }
@@ -734,7 +736,8 @@ function loadWords_(course) {
   if (!sh || sh.getLastRow() < 2) throw new Error('「' + name + '」シートがありません（名簿のコース：' + (c || '標準') + '）');
   // 列：A 英単語、B 意味、C〜K 例文・空欄・和訳（3組）、L〜N 全訳1〜3（なくてもよい：解答のときに出す、穴のない和訳）
   // O レッスン（なくてもよい）：番号を書くと、その単語はそのレッスンに入る（例：8 → レッスン8に追加）。空欄なら、順番どおりに均等に分ける
-  const cols = Math.max(11, Math.min(15, sh.getLastColumn ? sh.getLastColumn() : 15));
+  // P 選択肢に出さない単語（なくてもよい）：その単語が正解の4択で、ほかの選択肢に出さない単語（カンマ区切り。例文によって別解になる単語など）
+  const cols = Math.max(11, Math.min(16, sh.getLastColumn ? sh.getLastColumn() : 16));
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues();
   WORDS_CACHE[c] = vals.filter(function (r) { return String(r[0]).trim(); }).map(function (r) {
     const ex = [];
@@ -743,7 +746,11 @@ function loadWords_(course) {
       if (en) ex.push({ en: en, blank: String(r[3 + i * 3] || '').trim(), ja: String(r[4 + i * 3] || '').trim(), full: String(r[11 + i] || '').trim() });
     }
     const L = Math.floor(Number(r[14]) || 0);
-    return L > 0 ? { word: String(r[0]).trim(), meaning: String(r[1]).trim(), ex: ex, lesson: L } : { word: String(r[0]).trim(), meaning: String(r[1]).trim(), ex: ex };
+    const o = { word: String(r[0]).trim(), meaning: String(r[1]).trim(), ex: ex };
+    if (L > 0) o.lesson = L;
+    const av = String(r[15] || '').split(/[,、，\s]+/).map(function (x) { return x.trim(); }).filter(String);
+    if (av.length) o.avoid = av;
+    return o;
   });
   return WORDS_CACHE[c];
 }
@@ -974,7 +981,7 @@ function rosterInfo_(email) {
 // ---------- 想定外の動きの見張り ----------
 // アプリの画面からはできない操作・ありえない速さ・記録の足りないレッスン完了などを見つけたら、「要確認」シートに書き、先生にメールで知らせる
 // あくまで「疑い」。電波が切れて記録の一部が届かなかったときなどにも出ることがあるので、本人に話を聞いて確かめる
-const EVENT_TYPES = ['quiz', 'pron', 'pronTry', 'write', 'test', 'popAns', 'finalAns', 'step', 'time', 'skip', 'hwMiss', 'hwRewrite', 'hwSample'];
+const EVENT_TYPES = ['ambig', 'quiz', 'pron', 'pronTry', 'write', 'test', 'popAns', 'finalAns', 'step', 'time', 'skip', 'hwMiss', 'hwRewrite', 'hwSample'];
 // レッスン中の記録から、どの単語を どのステップで やったかを覚える（レッスン完了のときに確かめる）
 function noteEvidence_(p, ev) {
   const L = p.lessons[ev.lesson];
@@ -983,6 +990,19 @@ function noteEvidence_(p, ev) {
   if (!k) return;
   const e = (L.ev = L.ev || {}); const a = (e[k] = e[k] || []);
   if (a.indexOf(ev.word) < 0 && a.length < 200) a.push(String(ev.word).slice(0, 60));
+}
+// 生徒が「えらんだ ことばも 正しいと思う」と知らせた4択：「選択肢の報告」シートに書く（メールは送らない）
+// 先生が見て、本当に別解なら、単語シートのP列「選択肢に出さない単語」に書く（正解の単語の行に、出さない単語を）
+function ambigReport_(who, p, list) {
+  const info = rosterInfo_(who);
+  const sh = sheet_('選択肢の報告', ['時刻', 'クラス', '番号', '名前', 'コース', 'レッスン', '正解', '生徒が選んだ', '例文', '選択肢', '先生のメモ']);
+  const now = new Date();
+  const rows = list.map(function (ev) {
+    const d = ev.detail || {};
+    return [now, info.cls, info.no, info.name, p.course || '標準', ev.lesson || '', String(ev.word || '').slice(0, 60), String(d.picked || '').slice(0, 60), String(d.en || '').slice(0, 300), String(d.choices || '').slice(0, 200), ''];
+  });
+  const sl = LockService.getScriptLock(); sl.waitLock(20000);
+  try { sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); } finally { sl.releaseLock(); }
 }
 // レッスン完了のときに確かめる。速すぎる完了は、すぐ知らせる。
 // 記録が足りないだけのときは、すぐには知らせない（電波や通信の順番で、完了より あとに届く記録がある）。
