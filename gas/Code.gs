@@ -991,15 +991,41 @@ function noteEvidence_(p, ev) {
   const e = (L.ev = L.ev || {}); const a = (e[k] = e[k] || []);
   if (a.indexOf(ev.word) < 0 && a.length < 200) a.push(String(ev.word).slice(0, 60));
 }
+const AMBIG_HEAD = ['時刻', 'クラス', '番号', '名前', 'コース', 'レッスン', '正解', '生徒が選んだ', '例文', '選択肢', '先生のメモ', 'メール'];
+// メニュー「選択肢の報告を 学習ログから 集める」：Code.gs を貼りかえる前に届いた報告（学習ログの「ambig」）も、「選択肢の報告」シートに入れる（もう入っている報告は入れない）
+function collectAmbigReports() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), log = ss.getSheetByName('学習ログ');
+  const sh = sheet_('選択肢の報告', AMBIG_HEAD);
+  if (String(sh.getRange(1, 12).getValue()) !== 'メール') sh.getRange(1, 1, 1, AMBIG_HEAD.length).setValues([AMBIG_HEAD]);
+  const key = function (mail, word, picked, en) { return [String(mail).toLowerCase(), word, picked, en].join('\t'); };
+  const have = {};
+  if (sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, AMBIG_HEAD.length).getValues().forEach(function (r) { have[key(r[11], r[6], r[7], r[8])] = 1; });
+  const roster = {}, rs = ss.getSheetByName('名簿');
+  if (rs && rs.getLastRow() >= 2) rs.getRange(2, 1, rs.getLastRow() - 1, 4).getValues().forEach(function (r) { roster[String(r[0]).trim().toLowerCase()] = { name: String(r[1]).trim(), cls: String(r[2]).trim(), no: r[3] }; });
+  const out = [], CH = 20000, n = log ? log.getLastRow() - 1 : 0;
+  for (let start = 2; start < n + 2; start += CH) {
+    log.getRange(start, 1, Math.min(CH, n + 2 - start), 7).getValues().forEach(function (r) {
+      if (r[3] !== 'ambig') return;
+      let d = {}; try { d = JSON.parse(r[6]) || {}; } catch (e) { return; }
+      const mail = String(r[1]).trim().toLowerCase(), word = String(r[5]), picked = String(d.picked || ''), en = String(d.en || '').slice(0, 300);
+      const k = key(mail, word, picked, en); if (have[k]) return; have[k] = 1;
+      const info = roster[mail] || { name: '', cls: '', no: '' };
+      out.push([r[2] || r[0], info.cls, info.no, info.name, d.c || '', r[4], word, picked, en, String(d.choices || ''), '', mail]);
+    });
+  }
+  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, AMBIG_HEAD.length).setValues(out);
+  try { SpreadsheetApp.getUi().alert('学習ログから ' + out.length + '件の報告を「選択肢の報告」シートに入れました'); } catch (e) { /* なし */ }
+  return out.length;
+}
 // 生徒が「えらんだ ことばも 正しいと思う」と知らせた4択：「選択肢の報告」シートに書く（メールは送らない）
 // 先生が見て、本当に別解なら、単語シートのP列「選択肢に出さない単語」に書く（正解の単語の行に、出さない単語を）
 function ambigReport_(who, p, list) {
   const info = rosterInfo_(who);
-  const sh = sheet_('選択肢の報告', ['時刻', 'クラス', '番号', '名前', 'コース', 'レッスン', '正解', '生徒が選んだ', '例文', '選択肢', '先生のメモ']);
+  const sh = sheet_('選択肢の報告', AMBIG_HEAD);
   const now = new Date();
   const rows = list.map(function (ev) {
     const d = ev.detail || {};
-    return [now, info.cls, info.no, info.name, p.course || '標準', ev.lesson || '', String(ev.word || '').slice(0, 60), String(d.picked || '').slice(0, 60), String(d.en || '').slice(0, 300), String(d.choices || '').slice(0, 200), ''];
+    return [now, info.cls, info.no, info.name, p.course || '標準', ev.lesson || '', String(ev.word || '').slice(0, 60), String(d.picked || '').slice(0, 60), String(d.en || '').slice(0, 300), String(d.choices || '').slice(0, 200), '', who];
   });
   const sl = LockService.getScriptLock(); sl.waitLock(20000);
   try { sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); } finally { sl.releaseLock(); }
@@ -1272,6 +1298,7 @@ function onOpen() {
       .addItem('発音ログを表示（「発音ログ」シートのB1の単語）', 'showPronLog')
       .addItem('自動で進めた疑いを さがす（学習ログ全体から）', 'scanBotLog')
       .addItem('単語リストを作る（コースごと・レッスンごと）', 'makeWordLists')
+      .addItem('選択肢の報告を 学習ログから 集める', 'collectAmbigReports')
       .addSeparator()
       .addItem('GitHubの見張りを始める（1時間ごと）', 'startGitHubWatch')
       .addItem('GitHubの見張り：いまの公開中のアプリを正しいとして覚える', 'trustGitHubNow')
