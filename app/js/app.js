@@ -546,9 +546,14 @@ const App = (() => {
 
   // ---------- レッスンの状態（端末に保存して、途中から再開できるように） ----------
   const SKEY = 'app-lesson-state';
-  function loadState() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch { return null; } }
-  function saveState(st) { try { st.c = S.course || ''; localStorage.setItem(SKEY, JSON.stringify(st)); } catch { /* なし */ } }
-  function clearState() { try { localStorage.removeItem(SKEY); } catch { /* なし */ } }
+  // 抜き打ちの補習（修行の書）は、レッスンとは別の場所に保存する（やりかけのレッスンの続きを上書きしないように）
+  const RKEY = 'app-remedial-state';
+  const keyOf = (st) => (st && st.n === 'R' ? RKEY : SKEY);
+  function loadState(key = SKEY) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } }
+  function saveState(st) { try { st.c = S.course || ''; localStorage.setItem(keyOf(st), JSON.stringify(st)); } catch { /* なし */ } }
+  function clearState(key = SKEY) { try { localStorage.removeItem(key); } catch { /* なし */ } }
+  // 前の版で、補習の続きをレッスンの場所に入れていた端末：補習の場所に移す
+  try { const old = loadState(SKEY); if (old && old.n === 'R') { localStorage.setItem(RKEY, JSON.stringify(old)); localStorage.removeItem(SKEY); } } catch { /* なし */ }
 
   // 学習時間（画面を見ている間だけ数える）
   let timeTimer = null, activeSince = 0, lessonNo = 0;
@@ -584,9 +589,11 @@ const App = (() => {
     if (!j.ok) { U.toast(j.error); return showHome(); }
     // 途中のレッスンの記録（この端末）も、コースごとに しまっておく
     try {
-      const slot = (c) => SKEY + ':' + (c || 'std');
-      const cur = localStorage.getItem(SKEY); if (cur) localStorage.setItem(slot(S.course), cur); else localStorage.removeItem(slot(S.course));
-      const nx = localStorage.getItem(slot(j.course)); if (nx) localStorage.setItem(SKEY, nx); else localStorage.removeItem(SKEY);
+      [SKEY, RKEY].forEach((K) => {
+        const slot = (c) => K + ':' + (c || 'std');
+        const cur = localStorage.getItem(K); if (cur) localStorage.setItem(slot(S.course), cur); else localStorage.removeItem(slot(S.course));
+        const nx = localStorage.getItem(slot(j.course)); if (nx) localStorage.setItem(K, nx); else localStorage.removeItem(K);
+      });
     } catch { /* なし */ }
     S.course = j.course || ''; S.courses = j.courses || S.courses; S.other = j.other || null; API.setCourse(S.course);
     try { if (S.course) localStorage.setItem('app-course', S.course); else localStorage.removeItem('app-course'); } catch { /* なし */ }
@@ -608,7 +615,11 @@ const App = (() => {
     const L = j.lesson;
     const words = L.words.concat(L.review || []).filter((w) => S.words[w]);
     let st = loadState();
-    if (!st || st.n !== n || (st.c !== undefined && st.c !== S.course) || (L.done && !st.replay)) { st = { n, step: 1 }; if (L.done) st.replay = String(Date.now()) + Math.random().toString(36).slice(2, 6); saveState(st); }
+    if (!st || st.n !== n || (st.c !== undefined && st.c !== S.course) || (L.done && !st.replay)) {
+      // この端末に続きの記録がないとき：サーバーに「終えたステップ」の記録があれば、その次のステップから（端末の記録が消えても、最初からにしない）
+      const doneSteps = L.done ? 0 : Math.max(0, ...Object.keys(L.steps || {}).map(Number).filter((k) => k >= 1 && k <= 3));
+      st = { n, step: doneSteps + 1 }; if (L.done) st.replay = String(Date.now()) + Math.random().toString(36).slice(2, 6); saveState(st);
+    }
     startClock(n);
     runStep(L, words, st);
   }
@@ -1571,7 +1582,7 @@ const App = (() => {
   }
   function popWins() { return ((S.progress.pop && S.progress.pop.history) || []).filter((h) => h.pass).length; }
   function remedialIntro(words) {
-    const st = loadState();
+    const st = loadState(RKEY);
     if (st && st.n === 'R' && st.step > 1) return openRemedial(words); // 途中から再開
     stopAll(); setScene('night');
     main().innerHTML = `<div class="celebrate"><p class="big">📖</p><h1 style="font-size:44px">修行の書</h1>
@@ -1584,13 +1595,13 @@ const App = (() => {
   }
   function openRemedial(words) {
     const L = { n: 0, kind: 'remedial', words: words.filter((w) => S.words[w]), review: [] };
-    let st = loadState();
+    let st = loadState(RKEY);
     if (!st || st.n !== 'R') { st = { n: 'R', step: 1 }; saveState(st); }
     startClock(0);
     runStep(L, L.words, st);
   }
   async function remedialDone() {
-    clearState(); stopAll();
+    clearState(RKEY); stopAll();
     showLoading('ドラゴンが もどってきた…');
     let j;
     try { j = await API.call('popRemedialDone'); } catch (e) { return showError(e.message); }
